@@ -96,20 +96,24 @@ def load_masks(npz: Path) -> tuple[list[np.ndarray], list[int], list[float]]:
     return masks, cls, sc
 
 
-def enhance_folder(low_dir: Path, out_dir: Path) -> None:
-    if out_dir.exists() and any(out_dir.iterdir()):
-        print(f"[enhance] 复用缓存 {out_dir}")
+def enhance_folder(low_dir: Path, out_dir: Path, preprocess: str = "auto") -> None:
+    """用 enhance.py 处理一个文件夹（结果按 preprocess 缓存）。"""
+    marker = out_dir / f".done_{preprocess}"
+    if marker.exists():
+        print(f"[enhance] 复用缓存 {out_dir} ({preprocess})")
         return
     out_dir.mkdir(parents=True, exist_ok=True)
     py = ROOT / ".venv" / "Scripts" / "python.exe"
-    cmd = [str(py), str(ROOT / "enhance.py"), str(low_dir), "-o", str(out_dir),
-           "--preprocess", "auto"]
+    cmd = [str(py), str(ROOT / "enhance.py"), str(low_dir), "-o", str(out_dir)]
+    if preprocess and preprocess.lower() != "none":
+        cmd += ["--preprocess", preprocess]
     print("[enhance] " + " ".join(cmd[1:]))
     r = subprocess.run(cmd, cwd=str(ROOT), capture_output=True, text=True,
                        encoding="utf-8", errors="replace")
     if r.returncode != 0:
         print(r.stdout[-2000:]); print(r.stderr[-2000:], file=sys.stderr)
         raise RuntimeError("enhance 失败")
+    marker.write_text(preprocess, encoding="utf-8")
 
 
 def collect_pairs(low_dir: Path, high_dir: Path) -> list[tuple[str, Path, Path]]:
@@ -191,6 +195,8 @@ def main() -> None:
     ap.add_argument("--ring", type=int, default=20, help="CNR 背景环带宽度")
     ap.add_argument("--limit", type=int, default=0)
     ap.add_argument("--batch", action="store_true", help="seg 切片批量推理")
+    ap.add_argument("--also-base", action="store_true",
+                    help="pairs 模式额外跑一版原版基线（--preprocess none）")
     args = ap.parse_args()
 
     out_dir = Path(args.out)
@@ -204,7 +210,9 @@ def main() -> None:
         if args.limit:
             pairs = pairs[: args.limit]
         refs = [(stem, hp) for stem, _, hp in pairs]
-        enhance_folder(Path(args.low), cache / "enhanced")
+        enhance_folder(Path(args.low), cache / "enhanced", "auto")
+        if args.also_base:
+            enhance_folder(Path(args.low), cache / "enhanced_base", "none")
         masks_map = run_seg([hp for _, hp in refs], cache / "seg", args.conf, args.batch)
         rows = []
         for stem, lp, hp in pairs:
@@ -212,7 +220,10 @@ def main() -> None:
             masks, cls, scores = ([], [], [])
             if stem in masks_map:
                 masks, cls, scores = load_masks(masks_map[stem])
-            for ver, path in (("low", lp), ("final", find_by_stem(cache / "enhanced", stem))):
+            ver_paths = [("low", lp), ("final", find_by_stem(cache / "enhanced", stem))]
+            if args.also_base:
+                ver_paths.insert(1, ("base", find_by_stem(cache / "enhanced_base", stem)))
+            for ver, path in ver_paths:
                 if path is None or not path.exists():
                     print(f"[跳过] {stem}/{ver}")
                     continue
@@ -242,8 +253,7 @@ def main() -> None:
             if stem in masks_map:
                 masks, cls, scores = load_masks(masks_map[stem])
             for ver in versions:
-                vp = img_dir / ver / next((q.name for q in (img_dir / ver).iterdir()
-                                           if q.stem == stem and q.suffix.lower() in IMG_EXT), "")
+                vp = find_by_stem(img_dir / ver, stem)  # 兼容 xxx_enhanced.png
                 if not vp or not vp.exists():
                     continue
                 img = imread(vp)
