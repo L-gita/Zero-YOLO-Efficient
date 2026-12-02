@@ -236,6 +236,102 @@ def edge_stats(pred_u8, gt_u8, tol=3):
     return p_in, g_in, int(pe.sum()), int(ge.sum())
 
 
+# ------------------------------------------------------------------ 证据指标：边界保真 F_b
+def _norm_gray(u8, lo_pct=2.0, hi_pct=98.0):
+    """2~98% 分位拉伸到 0~255（用于"只比结构、不掺亮度"的 F_b）。"""
+    g = cv2.cvtColor(u8, cv2.COLOR_RGB2GRAY).astype(np.float32)
+    lo, hi = np.percentile(g, [lo_pct, hi_pct])
+    if hi - lo < 1e-3:
+        return g.astype(np.uint8)
+    return np.clip((g - lo) / (hi - lo) * 255.0, 0, 255).astype(np.uint8)
+
+
+def boundary_f(pred_u8, ref_u8, tol=2, normalize=False, lo=50, hi=120):
+    """边界 F-measure（Martin&Fowlkes/BSDS 口径的简化实现）。
+
+    reference = ref 图的 Canny 边缘；prediction = pred 图的 Canny 边缘；
+    容差 tol 像素：GT 边像素落在 pred 边的膨胀容差内即算命中（反向同理算 precision）。
+    `F = 2PR/(P+R)`。`normalize=True` 时两图先做 2~98% 拉伸，只比"结构位置"。
+    """
+    pg = _norm_gray(pred_u8) if normalize else cv2.cvtColor(pred_u8, cv2.COLOR_RGB2GRAY)
+    rg = _norm_gray(ref_u8) if normalize else cv2.cvtColor(ref_u8, cv2.COLOR_RGB2GRAY)
+    pe = cv2.Canny(pg, lo, hi) > 0
+    ge = cv2.Canny(rg, lo, hi) > 0
+    n_pred, n_ref = int(pe.sum()), int(ge.sum())
+    if n_pred == 0 or n_ref == 0:
+        p = 0.0 if n_pred == 0 else float("nan")
+        r = 0.0 if n_ref == 0 else float("nan")
+        f = 0.0 if (n_pred == 0 or n_ref == 0) else float("nan")
+        return dict(p=float(p), r=float(r), f=float(f), n_pred=n_pred, n_ref=n_ref)
+    tp_pred = int((pe & _dilate(ge, tol)).sum())
+    tp_ref = int((ge & _dilate(pe, tol)).sum())
+    p = tp_pred / float(n_pred)
+    r = tp_ref / float(n_ref)
+    f = 0.0 if (p + r) <= 1e-9 else 2.0 * p * r / (p + r)
+    return dict(p=float(p), r=float(r), f=float(f), n_pred=n_pred, n_ref=n_ref)
+
+
+# ------------------------------------------------------------------ 证据指标：CNR / D_eff
+def _ring(mask, r):
+    k = cv2.getStructuringElement(cv2.MORPH_ELLIPSE, (2 * r + 1, 2 * r + 1))
+    d = cv2.dilate(mask.astype(np.uint8), k)
+    return (d.astype(bool) & ~mask.astype(bool))
+
+
+def _cnr_one(vals_o, vals_b, clip_ratio, floor=1.0):
+    """分母 = sqrt((σo²+σb²)/2)，下限 floor=1.0（灰阶）防止纯色块除零爆表。"""
+    so, sb = float(np.std(vals_o)), float(np.std(vals_b))
+    den = max(float(np.sqrt((so * so + sb * sb) / 2.0)), float(floor))
+    cnr = abs(float(np.mean(vals_o)) - float(np.mean(vals_b))) / den
+    return float(cnr), float(cnr * (1.0 - clip_ratio))
+
+
+def cnr_masks(u8, masks, ring=20, min_area=100, min_bg=50, chroma=False):
+    """目标-背景对比信噪比（Rose 模型口径）+ D_eff。
+
+    `CNR = |μ_obj − μ_bg| / sqrt((σ_obj²+σ_bg²)/2)`，背景 = 掩码外扩 ring px 的环带；
+    亮度版在 Y 上算；`chroma=True` 时在 Cb/Cr 平面上算欧氏距离信噪比；分母下限 1.0 灰阶（8-bit 量化噪声底约 0.3 灰阶，取 1.0 保守）。
+    `D_eff = CNR × (1 − clip_ratio)`，clip_ratio = 目标内被 0/255 截断的像素比例。
+    """
+    rgb = u8.astype(np.float32)
+    if chroma:
+        ycc = cv2.cvtColor(u8, cv2.COLOR_RGB2YCrCb).astype(np.float32)
+        cb, cr = ycc[..., 1] - 128.0, ycc[..., 2] - 128.0
+    else:
+        y = cv2.cvtColor(u8, cv2.COLOR_RGB2GRAY).astype(np.float32)
+        cb = cr = y
+    rows = []
+    for i, m in enumerate(masks):
+        m = np.asarray(m).astype(bool)
+        area = int(m.sum())
+        if area < min_area:
+            continue
+        bg = _ring(m, ring)
+        if int(bg.sum()) < min_bg:
+            continue
+        if chroma:
+            do = np.sqrt(cb[m] ** 2 + cr[m] ** 2)
+            db = np.sqrt(cb[bg] ** 2 + cr[bg] ** 2)
+            clip = float(((rgb[m] <= 2).any(axis=1) | (rgb[m] >= 253).any(axis=1)).mean())
+        else:
+            do, db = cb[m], cb[bg]
+            clip = float(((do <= 2) | (do >= 253)).mean())
+        cnr, deff = _cnr_one(do, db, clip)
+        rows.append(dict(index=i, area=area, cnr=cnr, d_eff=deff, clip=clip,
+                         mean_obj=float(np.mean(do)), mean_bg=float(np.mean(db)),
+                         std_obj=float(np.std(do)), std_bg=float(np.std(db))))
+    if not rows:
+        return dict(n=0, cnr_mean=0.0, cnr_med=0.0, d_eff_mean=0.0, clip_mean=0.0, objects=[])
+    cnrs = np.array([r["cnr"] for r in rows], np.float64)
+    deffs = np.array([r["d_eff"] for r in rows], np.float64)
+    areas = np.array([r["area"] for r in rows], np.float64)
+    w = areas / areas.sum()
+    return dict(n=len(rows), cnr_mean=float(cnrs.mean()), cnr_med=float(np.median(cnrs)),
+                cnr_wmean=float((cnrs * w).sum()), d_eff_mean=float(deffs.mean()),
+                d_eff_wmean=float((deffs * w).sum()),
+                clip_mean=float(np.mean([r["clip"] for r in rows])), objects=rows)
+
+
 # ------------------------------------------------------------------ 一次算全
 def measure_all(u8, low_u8=None, ref_u8=None):
     """u8 的指标；low_u8 用于平坦掩码与结构对比（默认用 u8 自身），ref_u8 为参考图（可空）。"""
@@ -270,6 +366,56 @@ def measure_all(u8, low_u8=None, ref_u8=None):
                   "edge_precision": float("nan"), "edge_recall": float("nan"),
                   "edge_px": float("nan"), "ref_edge_px": float("nan")})
     return d
+
+
+# ------------------------------------------------------------------ 证据指标自检
+def self_test_evidence(verbose=True) -> bool:
+    """F_b / CNR 的解析可验证用例：全部用"已知答案"的合成图。"""
+    ok = True
+    def chk(name, got, want, tol):
+        nonlocal ok
+        good = (got == want) if tol is None else (abs(float(got) - float(want)) <= tol)
+        ok &= bool(good)
+        if verbose:
+            print(f"  {'[PASS]' if good else '[FAIL]'} {name:<44s} got={got}  want={want}±{tol}")
+    rng = np.random.default_rng(0)
+    img = cv2.GaussianBlur(rng.integers(0, 255, (240, 320, 3), np.uint8), (5, 5), 0)
+
+    r = boundary_f(img, img)
+    chk("F_b(同图同阈) == 1", r["f"], 1.0, 1e-6)
+    r = boundary_f(np.zeros_like(img), img)
+    chk("F_b(全黑 vs 图) == 0", r["f"], 0.0, 1e-6)
+    noisy = np.clip(img.astype(np.int16) + rng.normal(0, 3, img.shape), 0, 255).astype(np.uint8)
+    r = boundary_f(noisy, img)
+    chk("F_b(σ=3 噪声) ∈ [0.95,1]", 1.0 if 0.95 <= r["f"] <= 1.0 else 0.0, 1.0, 1e-6)
+    shift = np.roll(img, 6, axis=1)
+    f_same = boundary_f(img, img)["f"]
+    f_shift = boundary_f(shift, img)["f"]
+    chk("F_b(平移 6px) < F_b(同图)", 1.0 if f_shift < f_same else 0.0, 1.0, 1e-6)
+
+    base = np.full((240, 320, 3), 30, np.uint8)
+    mask = np.zeros((240, 320), bool); mask[80:160, 120:200] = True
+    base[mask] = 110
+    for sig in (5.0, 10.0):
+        want = 80.0 / (sig * 0.665)          # Y = 0.299R+0.587G+0.114B → σ_Y = 0.665σ
+        im = np.clip(base.astype(np.int16) + rng.normal(0, sig, base.shape), 0, 255).astype(np.uint8)
+        c = cnr_masks(im, [mask], ring=20)["cnr_mean"]
+        chk(f"CNR(ΔY=80, σ={sig:g}) ≈ {want:.1f}", c, want, 2.0)
+    c2 = cnr_masks(np.clip(base.astype(np.int16) + rng.normal(0, 5, base.shape), 0, 255).astype(np.uint8),
+                   [mask])["cnr_mean"]
+    c4 = cnr_masks(np.clip(base.astype(np.int16) + rng.normal(0, 20, base.shape), 0, 255).astype(np.uint8),
+                   [mask])["cnr_mean"]
+    chk("CNR(噪声 ×4 → 约 ÷4)", c2 / max(c4, 1e-6), 4.0, 0.6)
+    sat = base.copy(); sat[mask] = 255
+    rr = cnr_masks(sat, [mask])["objects"][0]
+    chk("CNR 截断比例(目标全 255) == 1", rr["clip"], 1.0, 1e-6)
+    chk("D_eff(全截断) == 0", rr["d_eff"], 0.0, 1e-6)
+    col = base.copy(); col[mask] = [30, 30, 140]
+    cc = cnr_masks(col, [mask], chroma=True)["cnr_mean"]
+    chk("CNR(CbCr, 蓝目标) > 20", 1.0 if cc > 20 else 0.0, 1.0, 1e-6)
+    if verbose:
+        print("  [PASS] 证据指标自检全部通过" if ok else "  [FAIL] 证据指标自检存在失败项")
+    return ok
 
 
 # ------------------------------------------------------------------ 自检（解析可验证）
