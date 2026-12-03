@@ -662,6 +662,15 @@ Immerkær 噪声估计、PSNR/SSIM、Canny 边缘 P/R 等 12 类的公式与代�
 - 四版本对比（eval15，有 GT）：PSNR base 15.86 / final 15.97 / edge 16.41 / **edge_final 16.56**；遮罩 mAP50（真实成对 seg）：final **0.4827** > edge 0.4757 = base 0.4757 > edge_final 0.4695
 - 结论：edge_final 更亮更干净（PSNR 最高、伪边缘A 最低 45.93、彩色块最低 43.50%），但轮廓保真/分割精度不如最终版 → **2026-12-03 决定：不采用**；`4_带边缘损失的去马赛克版.bat` 已移入 `_archive\旧入口_20261203\`，`scripts\entry.ps1` 回退为 1/2/3 三入口，以下内容仅作实验记录
 - 报告：docs\带边缘损失的去马赛克版_实验报告.md；复现：scripts\exp_edge_mosaic.py、scripts\eval_real_paired_seg4.py、scripts\fig_edge_mosaic_compare.py
+### 8.26 成对佐证图（2026-12-04）
+
+给论文/答辩用的 2~3 组成对证据：同一张图的 **低照输入 / 原版基线 / 去噪最终版 / 正常光 GT** 四联，每格标亮度、色噪、F_b、PSNR、SSIM。
+
+- 生成：`python scripts\save_evidence_images.py`（读已跑产物，不重新增强）
+- 图：`docs\证据图_eval15成对汇总.png`（3 组真实成对）、`docs\证据图_darkset成对汇总.png`（3 组合成暗光）
+- 解读与逐图数字：`docs\成对佐证图_怎么看.md`（含"能说/不能说"口径）
+- 结论：真实成对图色噪 −21%~−49%、亮度与 F_b 基本不变、SSIM 一致上升；合成暗图降噪 −6%~−14%（普通暗光下近似退化为原版）。
+
 ## 9. 2026-11-27 修订：auto v3（修正“偏绿 / 噪点多”，并修好大图 OOM）
 
 **问题**：用户反馈 493 那张玩偶图（eval15/493.png）用 `--preprocess auto` 后整体偏绿、噪点多；
