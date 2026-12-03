@@ -222,6 +222,8 @@ def main():
                     help="近黑区中性抬亮的 gamma（越大越暗；0.55=默认，1.0=几乎不提亮）")
     ap.add_argument("--dark-smooth", type=int, default=8,
                     help="近黑区抬亮前对亮度做大模糊的半径（消除 8bit 台阶造成的硬灰块）")
+    ap.add_argument("--near-black-mean", type=float, default=5.0,
+                    help="近黑分支的亮度门槛（默认 5.0；仅消融实验用，正式版勿改）")
     ap.add_argument("--auto-strength", type=float, default=-1.0,
                     help="auto 模式强度；-1=自动（A 档：非近黑图不做亮度预处理、仅按色度噪声轻平滑；近黑图强处理），1.0=强制全强度，0=完全等价原版，也可给 0~2")
     ap.add_argument("--chroma-mode", choices=["light", "smooth", "desat", "none"], default="light",
@@ -307,10 +309,10 @@ def main():
                 # A 档：按图像均值/色度噪声自动决定 常规（仅色度轻平滑）/ 近黑（强处理）（见 scripts/preprocess.py: auto_decision）
                 if args.auto_strength < 0:
                     # A 档：按图像内容自动决定强度（跳过 / 轻度 / 常规 / 近黑）
-                    _dec = pp.auto_decision(np.asarray(im))
+                    _dec = pp.auto_decision(np.asarray(im), mean_thr=args.near_black_mean)
                     s_eff = _dec["s_eff"]
                     print(f"    [判定] 均值 {_dec['mean']:5.1f}  色度噪声 {_dec['chroma_noise']:4.2f} "
-                          f"→ {_dec['mode']}（强度 {s_eff:.2f}）")
+                          f"→ {_dec['mode']}（强度 {s_eff:.2f}，近黑门槛 {args.near_black_mean:g}）")
                     _mode = _dec["mode"]
                 else:
                     s_eff = args.auto_strength

@@ -645,6 +645,14 @@ Immerkær 噪声估计、PSNR/SSIM、Canny 边缘 P/R 等 12 类的公式与代�
 指标实现集中在 `scripts/metrics_lib.py`（纯函数、无常量）；增强直接调 `enhance.py` 子进程，与 `3_去马赛克最终版.bat` 同一份代码。
 审计结论见 `docs/代码审计报告.md`（无"一律通过"的伪造逻辑），使用说明见 `docs/指标计算器使用说明.md`。
 
+### 8.23 近黑分支阈值消融（2026-12-03）
+
+把近黑分支的亮度门槛从 5 临时提到 10，让 eval15 的 5 张均值 6~10 的图进入该分支：色度噪声 6.24(原版)/4.14(门槛5)/6.77(门槛10)，伪边缘A 56.8/49.3/226.1，F_b(raw) 0.805/0.804/0.616 → **上调门槛全面变差，门槛 5 保持不动**。
+
+- 实验参数：`enhance.py --near-black-mean`（默认 5.0，仅消融用；正式 bat 不传）
+- 文档：`docs/近黑分支阈值实验_5到10.md`；图：`docs/fig_near_black_threshold_5to10.png`
+- 复现：`python scripts\exp_near_black_threshold.py` + `python scripts\fig_near_black_threshold.py`
+
 ## 9. 2026-11-27 修订：auto v3（修正“偏绿 / 噪点多”，并修好大图 OOM）
 
 **问题**：用户反馈 493 那张玩偶图（eval15/493.png）用 `--preprocess auto` 后整体偏绿、噪点多；
