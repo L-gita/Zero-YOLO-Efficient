@@ -27,6 +27,21 @@ def load(p: Path) -> dict[tuple[str, str], dict]:
     return d
 
 
+def align(data: dict[tuple[str, str], dict], a: str, b: str) -> list[tuple[str, float, float]]:
+    """按"两张图都在"的 stem 对齐，返回 [(stem, key_a, key_b)]，按 stem 排序。
+
+    修复旧实现：A、B 各自过滤后按位置切片，缺一张图就会错位配对。
+    """
+    stems = sorted({k[0] for k in data})
+    out = []
+    for s in stems:
+        ra, rb = data.get((s, a)), data.get((s, b))
+        if ra is None or rb is None:
+            continue
+        out.append((s, ra, rb))
+    return out
+
+
 def paired_perm(x: np.ndarray, y: np.ndarray, n: int = 10000, seed: int = 0) -> float:
     """配对置换检验（双侧），返回 p 值。x=处理后，y=对照。"""
     d = x - y
@@ -55,10 +70,28 @@ def main() -> None:
     table = ["| 指标 | A 均值±标准差 | B 均值±标准差 | Δ(B−A) | 相对 | B 更好/持平/更差 | p 值 |",
              "|---|---|---|---|---|---|---|"]
     for key, name, higher_better in METRICS:
-        a = np.array([float(data[(s, args.a)][key]) for s in stems if (s, args.a) in data])
-        b = np.array([float(data[(s, args.b)][key]) for s in stems if (s, args.b) in data])
-        n = min(len(a), len(b))
-        a, b = a[:n], b[:n]
+        vals_a, vals_b = [], []
+        for s in stems:
+            ra, rb = data.get((s, args.a)), data.get((s, args.b))
+            if ra is None or rb is None:
+                continue
+            try:
+                va, vb = float(ra[key]), float(rb[key])
+            except (KeyError, TypeError, ValueError):
+                continue
+            if not (np.isfinite(va) and np.isfinite(vb)):
+                continue
+            # CNR/D_eff：无有效目标的图不参与平均（否则被当 0）
+            if key in ("cnr_y_mean", "d_eff_y", "cnr_c_mean", "d_eff_c"):
+                if int(ra.get("n_valid_obj", 1)) <= 0 or int(rb.get("n_valid_obj", 1)) <= 0:
+                    continue
+            vals_a.append(va)
+            vals_b.append(vb)
+        a, b = np.array(vals_a, np.float64), np.array(vals_b, np.float64)
+        n = len(a)
+        if n == 0:
+            table.append(f"| {name} | - | - | - | - | - | - |")
+            continue
         delta = b.mean() - a.mean()
         rel = (delta / a.mean() * 100) if abs(a.mean()) > 1e-9 else float("nan")
         diff = b - a

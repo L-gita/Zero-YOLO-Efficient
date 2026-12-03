@@ -13,9 +13,9 @@ plt.rcParams["axes.unicode_minus"] = False
 
 R = Path(r"C:\Users\12983\Documents\repro")
 SETS = [
-    ("eval15", R / "demo_metrics/bf_eval15/metrics_evidence.csv", "base", "final"),
-    ("darkset", R / "demo_metrics/bf_darkset/metrics_evidence.csv", "base", "final"),
-    ("极暗 xdark", R / "demo_metrics/bf_xdark/metrics_evidence.csv", "base_x", "final_x"),
+    ("eval15", R / "demo_metrics/evidence_eval15_v2/metrics_evidence.csv", "base", "final"),
+    ("darkset", R / "demo_metrics/evidence_darkset4_v2/metrics_evidence.csv", "base", "final"),
+    ("极暗 xdark", R / "demo_metrics/evidence_xdark_v2/metrics_evidence.csv", "base_x", "final_x"),
 ]
 METRICS = [("f_raw", "F_b（原始阈值，越高越好）"), ("f_norm", "F_b（亮度归一化）"),
            ("cnr_y_mean", "CNR(Y)"), ("d_eff_c", "D_eff(CbCr)")]
@@ -34,6 +34,10 @@ for ax, (key, name) in zip(axes.ravel(), METRICS):
     groups = []
     for title, p, va, vb in SETS:
         d = load(p, va, vb)
+        # CNR/D_eff：无有效目标的图不参与平均（与 compare_base_final.py / summary 口径一致）
+        if key.startswith(("cnr", "d_eff")):
+            d = {k: v for k, v in d.items()
+                 if int(float(v[0].get("n_valid_obj", 1))) > 0 and int(float(v[1].get("n_valid_obj", 1))) > 0}
         a = np.mean([float(x[0][key]) for x in d.values()])
         b = np.mean([float(x[1][key]) for x in d.values()])
         groups.append((title, a, b))

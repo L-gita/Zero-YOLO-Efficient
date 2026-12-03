@@ -12,13 +12,13 @@
   contrast              灰度标准差
   saturation            HSV 的 S 通道均值（0~255）
   luma_noise_flat       平坦区 |Y - Gauss(Y,σ=1.5)| 均值
-  chroma_noise_flat     平坦区 max(|Cb-hf|,|Cr-hf|) 均值
+  chroma_noise_flat     平坦区 Cb/Cr 高频残差 std 的均值（与 chroma_noise_global 同口径）
   detail_std8           RGB→灰度后 8×8 块内 std 的均值
   detail_std3           3×3 邻域 std 的均值（与 detail_std8 是两套口径，不要混用）
-  blockiness            8 列/行网格边界 |ΔY| 均值 ÷ 非边界 |ΔY| 均值（1.0=无块效应）
+  blockiness            8 像素网格（横向|纵向都算）边界 |ΔY| 均值 ÷ 非边界 |ΔY| 均值（1.0=无块效应）
   band_jump             暗区（gray<40，占比<2% 放宽 <80）内"面积>1% 的灰度级"之间的最大间隔
   n_levels              暗区内"面积>1%"的灰度级个数（越多越细腻）
-  artificial_edges_lo   色度跳变≥3 且亮度跳变<1 的边界数 ×1000/(H·W)
+  artificial_edges_lo   色度跳变≥3 且亮度跳变<1 的边界数（横向+纵向）×1000/(H·W)
   artificial_edges_hi   色度跳变≥6 且亮度跳变<3（更严口径，抗噪）
   colored_blob_share    色度幅值>10 的最大连通块面积占比（%）
   cos_struct            与参考图梯度方向的全局余弦（1=完全同向）
@@ -81,15 +81,19 @@ def luma_noise_flat(u8, low_u8):
 
 
 def chroma_noise_flat(u8, low_u8):
+    """平坦区色噪（std 口径，与 chroma_noise_global 一致）：Cb/Cr 高频残差在平坦掩码内的 std 均值。"""
     m, deg = flat_mask(low_u8)
-    c = ycc(u8)[..., 1:]
-    hf = np.maximum(_hf(c[..., 0]), _hf(c[..., 1]))
-    return float(hf[m].mean()), deg
+    c = cv2.cvtColor(u8.astype(np.float32), cv2.COLOR_RGB2YCrCb)[..., 1:]
+    vals = []
+    for i in range(2):
+        r = (c[..., i] - cv2.GaussianBlur(c[..., i], (0, 0), 1.5))[m]
+        vals.append(float(np.std(r)) if r.size > 1 else 0.0)
+    return float(np.mean(vals)), deg
 
 
 def chroma_noise_global(u8):
     """不依赖平坦掩码的色噪：Cb/Cr 高频残差 std 的均值（与 compare_preprocess.py 同口径）。"""
-    c = ycc(u8)[..., 1:]
+    c = cv2.cvtColor(u8.astype(np.float32), cv2.COLOR_RGB2YCrCb)[..., 1:]
     return float(np.mean([np.std(c[..., i] - cv2.GaussianBlur(c[..., i], (0, 0), 1.5)) for i in range(2)]))
 
 
@@ -111,16 +115,26 @@ def detail_std3(u8):
 
 
 def blockiness(u8):
-    """8 列/行网格边界跳变 ÷ 非边界跳变。1.0 = 无块效应；>1.03 视为有 JPEG 块。"""
+    """8 像素网格块效应：网格边界上的 |ΔY| 均值 ÷ 非边界 |ΔY| 均值（横、纵两个方向都算）。
+
+    1.0 = 无块效应；>1.03 视为有 JPEG 8x8 块。
+    axis=1（左右相邻差）对应竖向网格线（列 7,15,23,...）；
+    axis=0（上下相邻差）对应横向网格线（行 7,15,23,...）。
+    """
     g = gray(u8)
     vals = []
     for axis in (1, 0):
         d = np.abs(np.diff(g, axis=axis))
         if d.size == 0:
             continue
-        idx = np.zeros(d.shape[1], dtype=bool)
-        idx[7::8] = True
-        at, off = d[:, idx], d[:, ~idx]
+        if axis == 1:                      # 竖向网格线：按列取
+            idx = np.zeros(d.shape[1], dtype=bool)
+            idx[7::8] = True
+            at, off = d[:, idx], d[:, ~idx]
+        else:                              # 横向网格线：按行取
+            idx = np.zeros(d.shape[0], dtype=bool)
+            idx[7::8] = True
+            at, off = d[idx, :], d[~idx, :]
         if at.size and off.size:
             vals.append((float(at.mean()) + 1e-6) / (float(off.mean()) + 1e-6))
     return float(np.mean(vals)) if vals else 1.0
@@ -149,11 +163,17 @@ def band_metrics(u8):
 
 # ------------------------------------------------------------------ 伪边缘/彩块
 def artificial_edges(u8, dc=3.0, dy=1.0):
+    """伪边缘密度（本文定义）：色度跳变>=dc 且亮度跳变<dy 的相邻像素对数 ×1000/(H·W)。
+
+    横向（左右）与纵向（上下）两个方向都统计，避免只算竖向网格线造成方向偏差。
+    """
     c = ycc(u8)[..., 1:]
-    cj = np.abs(np.diff(c, axis=1)).max(axis=2)
-    yj = np.abs(np.diff(gray(u8), axis=1))
-    cnt = int(((cj >= dc) & (yj < dy)).sum())
-    return cnt * 1000.0 / (u8.shape[0] * u8.shape[1])
+    cnt = 0
+    for axis in (1, 0):
+        cj = np.abs(np.diff(c, axis=axis)).max(axis=2)
+        yj = np.abs(np.diff(gray(u8), axis=axis))
+        cnt += int(((cj >= dc) & (yj < dy)).sum())
+    return cnt * 1000.0 / float(u8.shape[0] * u8.shape[1])
 
 
 def colored_blob_share(u8, amp_thr=10.0, step=6):
@@ -310,8 +330,18 @@ def cnr_masks(u8, masks, ring=20, min_area=100, min_bg=50, chroma=False):
         if int(bg.sum()) < min_bg:
             continue
         if chroma:
-            do = np.sqrt(cb[m] ** 2 + cr[m] ** 2)
-            db = np.sqrt(cb[bg] ** 2 + cr[bg] ** 2)
+            mo_cb, mo_cr = float(cb[m].mean()), float(cr[m].mean())
+            mb_cb, mb_cr = float(cb[bg].mean()), float(cr[bg].mean())
+            dl, dk = mo_cb - mb_cb, mo_cr - mb_cr
+            norm = float(np.hypot(dl, dk))
+            if norm < 1e-6:
+                # 目标与背景色度均值相同：色度上不可分
+                do = np.zeros(int(area), np.float64)
+                db = np.zeros(int(bg.sum()), np.float64)
+            else:
+                ul, uk = dl / norm, dk / norm
+                do = cb[m] * ul + cr[m] * uk
+                db = cb[bg] * ul + cr[bg] * uk
             clip = float(((rgb[m] <= 2).any(axis=1) | (rgb[m] >= 253).any(axis=1)).mean())
         else:
             do, db = cb[m], cb[bg]

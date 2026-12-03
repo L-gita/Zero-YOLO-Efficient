@@ -61,8 +61,19 @@ def imwrite(p: Path, img_rgb: np.ndarray) -> None:
 
 def run_seg(ref_paths: list[Path], cache: Path, conf: float, batch: bool) -> dict[str, Path]:
     """调 yolo_seg 的 patch 推理，返回 {stem: masks.npz}。"""
-    if cache.exists() and (cache / "summary.json").exists():
-        print(f"[seg] 复用缓存 {cache}")
+    manifest = cache / "manifest.json"
+    want = {"weights": WEIGHTS, "conf": conf, "backend": "patch", "seg_py": str(SEG_PY)}
+    ok_cache = False
+    if cache.exists() and manifest.exists():
+        try:
+            got = json.loads(manifest.read_text(encoding="utf-8"))
+            ok_cache = (got.get("weights") == want["weights"]
+                        and abs(float(got.get("conf", -1)) - float(conf)) < 1e-9
+                        and got.get("backend") == want["backend"])
+        except Exception:  # noqa: BLE001
+            ok_cache = False
+    if ok_cache:
+        print(f"[seg] 复用缓存 {cache} (conf={conf}, weights={WEIGHTS})")
     else:
         cache.mkdir(parents=True, exist_ok=True)
         cmd = [str(SEG_PY), str(SEG_ROOT / "tools" / "seg_patch_infer.py"),
@@ -79,6 +90,7 @@ def run_seg(ref_paths: list[Path], cache: Path, conf: float, batch: bool) -> dic
             print(r.stderr[-3000:], file=sys.stderr)
             raise RuntimeError("seg 推理失败")
         print(r.stdout.strip().splitlines()[-1] if r.stdout.strip() else "[seg] done")
+        manifest.write_text(json.dumps(want, ensure_ascii=False, indent=2), encoding="utf-8")
     out = {}
     for p in ref_paths:
         stem = p.stem
@@ -164,18 +176,41 @@ def metrics_row(stem: str, version: str, img: np.ndarray, ref: np.ndarray,
     }
 
 
-def summarize(rows: list[dict], out_dir: Path) -> None:
-    keys = ["f_raw", "f_norm", "cnr_y_mean", "d_eff_y", "cnr_c_mean", "d_eff_c", "brightness"]
+CNR_KEYS = ("cnr_y_mean", "d_eff_y", "cnr_c_mean", "d_eff_c")
+
+
+def aggregate(rows: list[dict]) -> dict[str, dict]:
+    """按版本汇总。CNR/D_eff 只对有有效目标的图求平均（n_valid_obj>0），
+    避免"seg 一张没检出的图"被当成 0 拉低均值。返回 {version: {key: mean, ...}}。"""
+    out: dict[str, dict] = {}
     versions = sorted({r["version"] for r in rows})
-    lines = ["| 版本 | 张数 | F_b(raw) | F_b(norm) | CNR(Y) | D_eff(Y) | CNR(CbCr) | D_eff(CbCr) | 亮度 |",
-             "|---|---|---|---|---|---|---|---|---|"]
     for v in versions:
         sub = [r for r in rows if r["version"] == v]
-        cells = []
-        for k in keys:
-            vals = [r[k] for r in sub if isinstance(r.get(k), (int, float))]
-            cells.append(f"{np.mean(vals):.3f}" if vals else "-")
-        lines.append(f"| {v} | {len(sub)} | " + " | ".join(cells) + " |")
+        valid = [r for r in sub if int(r.get("n_valid_obj", 0)) > 0]
+        d: dict = {"n": len(sub), "n_obj_imgs": len(valid)}
+        for k in ("f_raw", "f_norm", "f_raw_p", "f_raw_r", "f_norm_p", "f_norm_r",
+                  "brightness", "n_pred_edge", "n_gt_edge"):
+            vals = [float(r[k]) for r in sub if isinstance(r.get(k), (int, float)) and np.isfinite(float(r[k]))]
+            d[k] = float(np.mean(vals)) if vals else float("nan")
+        for k in CNR_KEYS + ("cnr_y_med", "clip_y"):
+            vals = [float(r[k]) for r in valid if isinstance(r.get(k), (int, float)) and np.isfinite(float(r[k]))]
+            d[k] = float(np.mean(vals)) if vals else float("nan")
+        out[v] = d
+    return out
+
+
+def summarize(rows: list[dict], out_dir: Path) -> None:
+    agg = aggregate(rows)
+    lines = ["| 版本 | 张数 | 有目标图数 | F_b(raw) | F_b(norm) | CNR(Y) | D_eff(Y) | CNR(CbCr) | D_eff(CbCr) | 亮度 |",
+             "|---|---|---|---|---|---|---|---|---|---|"]
+    for v, d in agg.items():
+        def f(k):
+            x = d.get(k, float("nan"))
+            return f"{x:.3f}" if isinstance(x, float) and np.isfinite(x) else "-"
+        lines.append(f"| {v} | {d['n']} | {d['n_obj_imgs']} | {f('f_raw')} | {f('f_norm')} | "
+                     f"{f('cnr_y_mean')} | {f('d_eff_y')} | {f('cnr_c_mean')} | {f('d_eff_c')} | {f('brightness')} |")
+    lines += ["", "> CNR/D_eff 只在「seg 检出了至少一个有效目标」的图上求平均（见`有目标图数`列），"
+                  "无目标的图不当作 0 计入；F_b 在全部图上平均。", ""]
     md = "\n".join(lines)
     (out_dir / "summary.md").write_text(md, encoding="utf-8")
     print(md)
@@ -229,6 +264,7 @@ def main() -> None:
                     continue
                 img = imread(path)
                 if img.shape[:2] != ref.shape[:2]:
+                    print(f"[warn] {stem}/{ver} 尺寸 {img.shape[:2]} != GT {ref.shape[:2]}，已 resize 到 GT 尺寸")
                     img = cv2.resize(img, (ref.shape[1], ref.shape[0]))
                 rows.append(metrics_row(stem, ver, img, ref, masks, cls, scores, args))
             print(f"  {stem}: obj={len(masks)} ok")
@@ -258,6 +294,7 @@ def main() -> None:
                     continue
                 img = imread(vp)
                 if img.shape[:2] != ref.shape[:2]:
+                    print(f"[warn] {stem}/{ver} 尺寸 {img.shape[:2]} != GT {ref.shape[:2]}，已 resize 到 GT 尺寸")
                     img = cv2.resize(img, (ref.shape[1], ref.shape[0]))
                 rows.append(metrics_row(stem, ver, img, ref, masks, cls, scores, args))
             print(f"  {stem}: obj={len(masks)} ok")
