@@ -689,6 +689,13 @@ Immerkær 噪声估计、PSNR/SSIM、Canny 边缘 P/R 等 12 类的公式与代�
 - 结论：MFNR 大部分替代"色噪抑制"，但**近黑分支的提亮/压彩色块仍不可替代**；单帧场景最终版价值最大。
 - 完整说明 `docs\多帧平均_真实采集与效果.md`；实验数据 `demo_metrics\_mfnr\summary.json`、`_mfnr_xdark\summary.json`。
 
+### 8.29 手机固定连拍 → 多帧平均（MFNR）采集与合成（2026-12-03）
+
+- 协议：`docs\手机连拍采集协议.md`（关闭夜景/多帧/HDR/美颜、Pro 模式、RAW 优先、锁 ISO/快门/WB/对焦、8~16 帧、配正常光参考图、5~8 个场景）
+- 脚本：`scripts\mfnr_from_phone.py`（jpg/png/bmp/tif/dng；`--align` 相位相关对齐、`--median` 中值、线性域平均；输出 `mf{n}_16bit.png` / `mf{n}_linear16.png` / `single_8bit.png` / `stats.json`，含实测 σ 下降倍数）
+- 自测：合成 8 帧 burst（独立噪声 σ=6）→ 实测 σ 倍数 **0.359**，理论 1/√8=**0.354**（误差 1.4%）
+- 注意：手机 JPEG 已机内降噪，会低估 √N 收益；无深度，抓取几何只能用 seg mask IoU 代理；伪 GT 的 mAP 不能跨数据集比较
+
 ## 9. 2026-11-27 修订：auto v3（修正“偏绿 / 噪点多”，并修好大图 OOM）
 
 **问题**：用户反馈 493 那张玩偶图（eval15/493.png）用 `--preprocess auto` 后整体偏绿、噪点多；
