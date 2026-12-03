@@ -653,7 +653,16 @@ Immerkær 噪声估计、PSNR/SSIM、Canny 边缘 P/R 等 12 类的公式与代�
 - 文档：`docs/近黑分支阈值实验_5到10.md`；图：`docs/fig_near_black_threshold_5to10.png`
 - 复现：`python scripts\exp_near_black_threshold.py` + `python scripts\fig_near_black_threshold.py`
 
-### 8.24 mask mAP 指标说明（2026-12-03）\n\n端到端检验用的 **mask mAP**（COCO 分割协议：mask IoU 匹配 → PR 面积 AP → 类别平均；AP50 宽松、AP50-95 严格）的通俗说明与实测表：docs/mask_mAP_指标说明.md + 示意 docs/fig_mask_map_explain.png。\n\n关键数：30 张 darkset 上 mask mAP50 正常光 0.690 → 暗光 0.530 → Zero-DCE 0.566；真实成对 eval15 上 base 0.4757 → final 0.4827（逐图配对 p=0.75，不显著）；极暗 xdark 上 base 0.1001 → final 0.1398。\n\n## 9. 2026-11-27 修订：auto v3（修正“偏绿 / 噪点多”，并修好大图 OOM）
+### 8.24 mask mAP 指标说明（2026-12-03）\n\n端到端检验用的 **mask mAP**（COCO 分割协议：mask IoU 匹配 → PR 面积 AP → 类别平均；AP50 宽松、AP50-95 严格）的通俗说明与实测表：docs/mask_mAP_指标说明.md + 示意 docs/fig_mask_map_explain.png。\n\n关键数：30 张 darkset 上 mask mAP50 正常光 0.690 → 暗光 0.530 → Zero-DCE 0.566；真实成对 eval15 上 base 0.4757 → final 0.4827（逐图配对 p=0.75，不显著）；极暗 xdark 上 base 0.1001 → final 0.1398。\n\n### 8.25 第四通道：带边缘损失的去马赛克版（2026-12-03）
+
+新增入口 4_带边缘损失的去马赛克版.bat（-m edge --preprocess auto，输出到 带边缘损失去马赛克结果\），把"边缘损失训练的权重"和"去马赛克最终版的自适应预处理"组合起来。
+
+- 一键：双击 4_带边缘损失的去马赛克版.bat（支持拖拽/选图）
+- 命令行：python enhance.py 图.png -m edge --preprocess auto
+- 四版本对比（eval15，有 GT）：PSNR base 15.86 / final 15.97 / edge 16.41 / **edge_final 16.56**；遮罩 mAP50（真实成对 seg）：final **0.4827** > edge 0.4757 = base 0.4757 > edge_final 0.4695
+- 结论：edge_final 更亮更干净（PSNR 最高、伪边缘A 最低 45.93、彩色块最低 43.50%），但轮廓保真/分割精度不如最终版 → **默认识别/抓取仍用最终版，本通道作可选/论文对比**
+- 报告：docs\带边缘损失的去马赛克版_实验报告.md；复现：scripts\exp_edge_mosaic.py、scripts\eval_real_paired_seg4.py、scripts\fig_edge_mosaic_compare.py
+## 9. 2026-11-27 修订：auto v3（修正“偏绿 / 噪点多”，并修好大图 OOM）
 
 **问题**：用户反馈 493 那张玩偶图（eval15/493.png）用 `--preprocess auto` 后整体偏绿、噪点多；
 另外用旧的对比 bat 处理手机大图时报 `torch.OutOfMemoryError: ... 12.14 GiB is allocated by PyTorch`。

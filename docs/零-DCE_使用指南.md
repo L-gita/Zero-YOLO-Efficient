@@ -320,3 +320,9 @@ python C:\Users\12983\Documents\repro\enhance.py 照片.jpg -m sice -c
 双击 `指标计算器.bat` → 选图片 → 自动输出 `指标结果\metrics.csv` + `report.md` + 三联对比图。
 命令行同样可用：`python scripts\image_metrics.py 图.png --with-base --gt 正常光.png`。
 指标定义与可信性说明见 `docs\指标计算器使用说明.md`；代码审计见 `docs\代码审计报告.md`。
+
+### 15. 第四个入口：带边缘损失的去马赛克版
+
+双击 4_带边缘损失的去马赛克版.bat（或把图片/文件夹拖上去）→ 输出到 带边缘损失去马赛克结果\。
+命令行等价：python enhance.py 图.png -m edge --preprocess auto。
+用途：把"边缘损失训练的权重"与"最终版的自适应预处理"组合；画质/PSNR 略优于最终版，但分割精度不如，所以**默认识别/抓取仍用 3 号最终版**。详见 docs\带边缘损失的去马赛克版_实验报告.md。

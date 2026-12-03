@@ -6,8 +6,9 @@
 #   original → Zero 原版（不加任何改进）
 #   edge     → 仅边缘增强版（论文 4.9~4.12 的 Sobel 边缘损失，无马赛克预处理）
 #   mosaic   → 去马赛克最终版（两分支场景自适应：近黑专项 + 常规仅色度轻平滑；不含边缘损失）
+#   edge_mosaic → 带边缘损失的去马赛克版（边缘损失模型 + 同一套场景自适应预处理）
 $Entry = "$($env:ZERODCE_ENTRY)".Trim().ToLower()
-if ($Entry -notin @('original', 'edge', 'mosaic')) { $Entry = 'mosaic' }
+if ($Entry -notin @('original', 'edge', 'mosaic', 'edge_mosaic')) { $Entry = 'mosaic' }
 
 $ErrorActionPreference = 'Stop'
 Add-Type -AssemblyName System.Windows.Forms | Out-Null
@@ -23,6 +24,7 @@ $cfg = switch ($Entry) {
     'original' { @{ Title = 'Zero 原版（不加任何改进）'; DirName = 'Zero原版结果'; Args = @('-m', 'sice') } }
     'edge'     { @{ Title = '仅边缘增强版（Sobel 边缘损失）'; DirName = '边缘增强结果'; Args = @('-m', 'edge') } }
     'mosaic'   { @{ Title = '去马赛克最终版（场景自适应预处理）'; DirName = '去马赛克最终版结果'; Args = @('--preprocess', 'auto') } }
+    'edge_mosaic' { @{ Title = '带边缘损失的去马赛克版（边缘损失+自适应预处理）'; DirName = '带边缘损失去马赛克结果'; Args = @('-m', 'edge', '--preprocess', 'auto') } }
 }
 
 function Collect-Files($paths) {
