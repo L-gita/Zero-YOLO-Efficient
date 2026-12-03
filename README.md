@@ -682,6 +682,13 @@ Immerkær 噪声估计、PSNR/SSIM、Canny 边缘 P/R 等 12 类的公式与代�
 色噪 −58%~−66%、伪边缘 −35%~−59%、彩色块 −79%~−95%；绝对 mAP 仍很低（近黑+噪声基本不可分割），但**同一脏输入上最终版始终优于原版，且越脏相对优势越大**。
 数据 `demo_metrics\_darkset8\summary.json`；报告 `docs\近黑图变脏_mask_mAP实验.md`；图 `docs\fig_dirty_xdark_metrics.png`、`fig_dirty_xdark_visual.png`；脚本 `scripts\exp_dirty_xdark.py`。
 
+### 8.28 多帧平均（MFNR）：采集做法与对最终版的影响（2026-12-04）
+
+- 采集：`python scripts\capture_mfnr.py --n 16 --out 采集结果\scene01`（RealSense；锁曝光/白平衡、RGB8/YUYV 不用 MJPG、线性域 float 平均或中值、存 16-bit）。
+- 实测（合成 MFNR，30 张 COCO，yolov8s-seg）：普通暗光 mask50 单帧 0.4417→MF16 0.4716（基线）/0.4671（最终版）；**近黑 mask50 单帧 0.0507→MF16 0.0773（基线）/0.0906（最终版，仍高 17%）**。
+- 结论：MFNR 大部分替代"色噪抑制"，但**近黑分支的提亮/压彩色块仍不可替代**；单帧场景最终版价值最大。
+- 完整说明 `docs\多帧平均_真实采集与效果.md`；实验数据 `demo_metrics\_mfnr\summary.json`、`_mfnr_xdark\summary.json`。
+
 ## 9. 2026-11-27 修订：auto v3（修正“偏绿 / 噪点多”，并修好大图 OOM）
 
 **问题**：用户反馈 493 那张玩偶图（eval15/493.png）用 `--preprocess auto` 后整体偏绿、噪点多；
