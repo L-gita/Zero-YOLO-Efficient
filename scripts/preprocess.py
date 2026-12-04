@@ -282,7 +282,7 @@ def _smooth_luma(low, radius=8, passes=2):
 
 
 def limit_dark_gain(enh, low, l0=6.0, l1=20.0, gamma=0.40, strength=0.85,
-                    smooth_radius=8, dither=0.6, seed=0):
+                    smooth_radius=8, dither=0.6, seed=0, black_anchor=0.0):
     """近黑区限增益（v2）：近黑区不再直接用模型输出（会有彩色大斑），
     改用"平滑后亮度 + 中性 gamma 抬亮"；关键是先把亮度大模糊，否则
     输入只剩几档灰度 → 输出就是几大块硬边灰块（这正是 v1 的问题）。
@@ -293,7 +293,16 @@ def limit_dark_gain(enh, low, l0=6.0, l1=20.0, gamma=0.40, strength=0.85,
     low_f = low.astype(np.float32)
     y = low_f.mean(axis=2) / 255.0
     ys = _smooth_luma(low, radius=smooth_radius, passes=2)   # 连续化
-    lifted = (np.power(np.clip(ys, 0.0, 1.0), float(gamma)) * 255.0)[..., None]
+    _x = np.clip(ys, 0.0, 1.0)
+    if black_anchor and black_anchor > 0:
+        # 黑点重锚：把输入黑位 black_anchor（0~255 灰阶）处的抬亮值压到 0，
+        # 消除"中性抬亮"留下的灰底（画面发灰/发蒙的主因），再重拉到 255。
+        _t = float(np.clip(black_anchor, 0.0, 254.0)) / 255.0
+        _tg = float(_t ** float(gamma))
+        lifted = np.clip((np.power(_x, float(gamma)) - _tg) / max(1.0 - _tg, 1e-6), 0.0, 1.0) * 255.0
+    else:
+        lifted = (np.power(_x, float(gamma)) * 255.0)
+    lifted = lifted[..., None]
     neutral = np.repeat(lifted, 3, axis=2)
     # 羽化掩码：y < l0 全中性，l0~l1 过渡，>l1 用模型
     m = np.clip((l1 / 255.0 - y) / (max(l1 - l0, 1e-3) / 255.0), 0.0, 1.0) * float(strength)
@@ -340,6 +349,37 @@ def limit_dark_gain_cap(enh, low, l0=3.0, l1=12.0, gain_cap=6.0, strength=0.80,
     w = (float(strength) * m)[..., None]
     out = w * neutral + (1.0 - w) * enh_f
     return np.clip(out, 0.0, 255.0)
+
+
+def black_point_clamp_u8(img_u8, strength=1.0, pct=5.0, rescale=True, mode="rescale"):
+    """压掉"灰底"（haze/灰蒙感）：把 Y 的低端灰位扣回去。
+
+    rescale=True ：扣完再按 p99.5 重拉到 0~255（对比度回来，但整体变亮，强档易过曝）；
+    rescale=False：只做减法，画面整体变暗但灰底消失（之后可用 --target-mean 提亮）。
+    strength: 0=不动；1=把 pct 分位的灰底完全减掉。只动 Y，色度不变。
+    """
+    arr = np.ascontiguousarray(np.asarray(img_u8, np.uint8))
+    st = float(max(0.0, min(1.0, strength)))
+    if st <= 0:
+        return arr
+    ycc = cv2.cvtColor(arr, cv2.COLOR_RGB2YCrCb)
+    y = ycc[..., 0].astype(np.float32)
+    lo = float(np.percentile(y, float(pct))) * st
+    if lo <= 0.5:
+        return arr
+    if mode == "knee":
+        # 软膝减灰：暗部多减、亮部少减，保持中间调亮度（不整体压暗）
+        y2 = np.clip(y - lo * (1.0 - y / 255.0), 0.0, 255.0)
+    elif mode == "subtract":
+        y2 = np.clip(y - lo, 0.0, 255.0)
+    else:
+        hi = float(np.percentile(y, 99.5))
+        if hi - lo < 20.0:          # 对比度太低时退化为"只减灰底"
+            hi = 255.0
+        y2 = np.clip((y - lo) * (255.0 / max(hi - lo, 1e-3)), 0.0, 255.0)
+    ycc = ycc.copy()
+    ycc[..., 0] = np.clip(y2, 0, 255).astype(np.uint8)
+    return cv2.cvtColor(ycc, cv2.COLOR_YCrCb2RGB)
 
 
 def y_gamma_u8(img_u8, gamma):

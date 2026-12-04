@@ -226,10 +226,17 @@ def main():
                     help="近黑区抬亮前对亮度做大模糊的半径（消除 8bit 台阶造成的硬灰块）")
     ap.add_argument("--near-black-mean", type=float, default=5.0,
                     help="近黑分支的亮度门槛（默认 5.0；仅消融实验用，正式版勿改）")
-    ap.add_argument("--near-black-mode", choices=["replace", "cap"], default="replace",
-                    help="近黑分支处理方式：replace=中性抬亮替换（默认，实测更好）；cap=限增益实验档（保留结构但色噪/彩块更大，仅作对照）")
+    ap.add_argument("--near-black-mode", choices=["replace", "cap", "light", "off"], default="replace",
+                    help="近黑分支处理：replace=中性抬亮替换（默认）；light=只做色度轻平滑、不抬亮；off=不做后处理（等价模型原样）；cap=限增益实验档")
+    ap.add_argument("--nb-black-anchor", type=float, default=0.0,
+                    help="近黑分支黑点重锚（0=关；3~8 灰阶）：把中性抬亮的灰底压掉，减少画面发灰")
     ap.add_argument("--nb-strength", choices=["auto", "fixed"], default="fixed",
                     help="近黑分支强度：fixed=固定 1.0（默认，配合 replace 最优）；auto=按输入色度噪声自适应（cap 实验档用）")
+    ap.add_argument("--dehaze-mode", default="knee", choices=["knee", "subtract", "rescale"],
+                    help="去灰底方式：subtract 只扣灰位（画面变暗，可再用 --target-mean 提亮）；"
+                         "rescale 扣完重拉到 0~255（更亮，强档易过曝）")
+    ap.add_argument("--dehaze", type=float, default=0.0,
+                    help="去掉灰底/灰蒙感（0=关；0.6~1.0 推荐）= 按 Y 的 p5 灰位扣除并重拉到 0~255，只动亮度")
     ap.add_argument("--y-gain", type=float, default=1.0,
                     help="输出亮度增益（Y 通道 gamma 提亮，>1 提亮、高光不削；默认 1.0 不动）")
     ap.add_argument("--target-mean", type=float, default=0.0,
@@ -368,23 +375,33 @@ def main():
                 if info["mean"] < 5.0:
                     if args.chroma_mode != "none" or v4_mode:
                         print("    [提示] 近黑图走近黑分支，--chroma-mode / --preprocess v4 在此分支不生效")
-                    # 近黑分支：强度可按输入色度噪声自适应（MFNR 等干净输入时更温和）
-                    if args.nb_strength == "auto":
-                        _cn_nb = float(pp.estimate_chroma_noise(np.asarray(im)))
-                        _s_nb = float(np.clip(0.35 + 0.9 * _cn_nb, 0.35, 1.0))
-                        print(f"    [近黑] 色度噪声 {_cn_nb:.2f} → 自适应强度 {_s_nb:.2f}（{args.near_black_mode}）")
+                    _cn_nb = float(pp.estimate_chroma_noise(np.asarray(im)))
+                    _s_nb = (float(np.clip(0.35 + 0.9 * _cn_nb, 0.35, 1.0))
+                             if args.nb_strength == "auto" else float(s_eff))
+                    if args.near_black_mode == "off":
+                        print("    [近黑] off：不做任何后处理（等价模型原样输出）")
+                        u8 = np.asarray(u8, np.uint8)
+                    elif args.near_black_mode == "light":
+                        print(f"    [近黑] light：只做色度轻平滑（强度 {_s_nb:.2f}），不抬亮")
+                        u8 = pp.chroma_guided_smooth(u8, luma_guide=u8, radius=2, eps=1e-3,
+                                                     strength=0.35 * _s_nb)
+                        u8 = pp.quantize8(np.asarray(u8, np.float32))
                     else:
-                        _s_nb = float(s_eff)
-                    u8 = pp.chroma_guided_smooth(u8, luma_guide=u8, radius=2, eps=1e-3,
-                                                 strength=0.5 * _s_nb)
-                    if args.near_black_mode == "cap":
-                        u8 = pp.quantize8(pp.limit_dark_gain_cap(
-                            u8, np.asarray(im), l0=3.0, l1=12.0, gain_cap=args.dark_gain_cap,
-                            strength=0.80 * _s_nb, smooth_radius=args.dark_smooth),)
-                    else:
-                        u8 = pp.quantize8(pp.limit_dark_gain(
-                            u8, np.asarray(im), l0=3.0, l1=12.0, gamma=args.dark_gamma,
-                            strength=0.80 * _s_nb, smooth_radius=args.dark_smooth),)
+                        print(f"    [近黑] 色度噪声 {_cn_nb:.2f} → 强度 {_s_nb:.2f}（{args.near_black_mode}，γ={args.dark_gamma:g}）")
+                        u8 = pp.chroma_guided_smooth(u8, luma_guide=u8, radius=2, eps=1e-3,
+                                                     strength=0.5 * _s_nb)
+                        if args.near_black_mode == "cap":
+                            u8 = pp.quantize8(pp.limit_dark_gain_cap(
+                                u8, np.asarray(im), l0=3.0, l1=12.0, gain_cap=args.dark_gain_cap,
+                                strength=0.80 * _s_nb, smooth_radius=args.dark_smooth,
+                                black_anchor=args.nb_black_anchor),)
+                        else:
+                            u8 = pp.quantize8(pp.limit_dark_gain(
+                                u8, np.asarray(im), l0=3.0, l1=12.0, gamma=args.dark_gamma,
+                                strength=0.80 * _s_nb, smooth_radius=args.dark_smooth,
+                                black_anchor=args.nb_black_anchor),)
+                    out_f = u8.astype(np.float32) / 255.0
+                    out = out_f if args.bit16 else Image.fromarray(u8)
                 else:
                     if v4_mode:
                         # v4（A+B）：色度噪声判据 + 引导羽化，只动色度、不动亮度结构
@@ -451,6 +468,18 @@ def main():
             else:
                 _u8 = np.asarray(out if isinstance(out, Image.Image) else out, dtype=np.uint8)
                 out = Image.fromarray(pp.shadow_lift(_u8, lift=_lift))
+        # 去灰底（默认关闭）：先把 Y 的 p5 灰位扣掉并重拉到 0~255，再谈提亮
+        if args.dehaze > 0:
+            if args.bit16:
+                _u8 = np.clip(np.asarray(out_f, np.float32), 0.0, 1.0)
+                _u8 = (np.clip(_u8, 0, 1) * 255.0 + 0.5).astype(np.uint8)
+            else:
+                _u8 = np.asarray(out if isinstance(out, Image.Image) else out, dtype=np.uint8)
+            _u8 = pp.black_point_clamp_u8(_u8, strength=args.dehaze,
+                                        mode=args.dehaze_mode)
+            out = Image.fromarray(_u8)
+            if args.bit16:
+                out_f = _u8.astype(np.float32) / 255.0
         # 亮度微调（默认关闭）：--target-mean 先拉均值，--y-gain 再乘增益（Y gamma，高光不削）
         if args.target_mean > 0 or abs(args.y_gain - 1.0) > 1e-3:
             if args.bit16:

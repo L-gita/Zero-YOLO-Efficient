@@ -712,6 +712,15 @@ Immerkær 噪声估计、PSNR/SSIM、Canny 边缘 P/R 等 12 类的公式与代�
 - 新增 `--y-gain`（Y gamma 提亮，高光不削）与 `--target-mean`（把 Y 均值拉到目标），默认关闭。
 - 全量 A/B、seg mAP、图与复现命令见 `docs/亮度与近黑方案实验_γ0.45_vs_cap.md`。
 
+### 8.32 近黑分支"减平滑 / 去灰底"实验（2026-12-04）
+
+- 结论一：**不能减少近黑后处理**。`--near-black-mode light/off` 或 `--auto-strength 0.5` 会让色噪 1.04→2.1~6.0、彩色大块 4.8%→41~58%（手机 MF8 实测）。被抑制的不是输入噪声，而是模型 10~13× 放大与中性斜坡；多帧平均只变干净输入，不改模型放大。
+- 结论二：**灰底真实存在**（MF8 的 Y p5=13；来源是中性抬亮 255·(x/255)^0.45 在 x=1 时≈20），但强制去灰会显著降低亮度与保真（MF8 SSIM 0.502→0.27~0.36）。默认**保持不动**。
+- 新增可选旋钮（默认全关）：`--nb-black-anchor 1.5 --y-gain 1.15`（温和去灰）、`--dehaze 0.6 --dehaze-mode {knee,subtract,rescale}`、`--near-black-mode {light,off}`。
+- 实验脚本 `scripts\exp_nb_clean.py`，数据 `demo_metrics
+b_clean
+b_clean_metrics.{csv,md}`。
+
 ## 9. 2026-11-27 修订：auto v3（修正“偏绿 / 噪点多”，并修好大图 OOM）
 
 **问题**：用户反馈 493 那张玩偶图（eval15/493.png）用 `--preprocess auto` 后整体偏绿、噪点多；
