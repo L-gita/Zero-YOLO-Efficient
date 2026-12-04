@@ -764,3 +764,42 @@ def shadow_lift_float(img01, lift=4.0, lref=60.0):
     w = np.clip((lref - Y) / max(lref, 1e-6), 0.0, 1.0)
     ycc[..., 0] = np.clip(Y + float(lift) * w, 0.0, 255.0) / 255.0
     return np.clip(cv2.cvtColor(ycc, cv2.COLOR_YCrCb2RGB), 0.0, 1.0)
+
+def mosaic_score(u8, low=None, dark_thr=40.0, sc_thr=2.0, flat_thr=3.0, min_dark_frac=0.12):
+    """输出侧"马赛克风险"评分：只看增强结果暗区里的残余色度噪声 / 平坦块 / 彩色块。
+
+    思路（替代"全图平均亮度"判据）：
+      1) 在输出 Y<dark_thr 的暗区里算残余色度高频噪声 sc_dark；
+      2) 算暗区里的"平坦块占比" flat_dark（大片相同/相近像素，马赛克的直接表现）；
+      3) 触发条件：暗区足够大 且 (sc_dark>sc_thr 或 flat_dark>flat_thr)。
+
+    返回 dict(dark_frac, sc_dark, flat_dark, amp_dark, score, trigger)。
+    阈值是初值，等人工标注后再校准。
+    """
+    arr = np.ascontiguousarray(np.asarray(u8, np.uint8))
+    ycc = cv2.cvtColor(arr, cv2.COLOR_RGB2YCrCb).astype(np.float32)
+    y = ycc[..., 0]
+    m = y < float(dark_thr)
+    dark_frac = float(m.mean())
+    if m.sum() < 200:
+        return {"dark_frac": dark_frac, "sc_dark": 0.0, "flat_dark": 0.0, "amp_dark": 0.0,
+                "score": 0.0, "trigger": False}
+    cb = cv2.GaussianBlur(ycc[..., 1], (0, 0), 1.5)
+    cr = cv2.GaussianBlur(ycc[..., 2], (0, 0), 1.5)
+    hc = np.sqrt((ycc[..., 1] - cb) ** 2 + (ycc[..., 2] - cr) ** 2)
+    sc_dark = float(hc[m].mean())
+    amp_dark = float((np.abs(ycc[..., 1] - 128) + np.abs(ycc[..., 2] - 128))[m].mean())
+
+    # 暗区平坦块：5×5 内 Y 极差 <=2 的像素连通域，面积占比（只看暗区内部）
+    win = 5
+    k = np.ones((win, win), np.uint8)
+    mx = cv2.dilate(y, k)
+    mn = -cv2.dilate(-y, k)
+    flat = (((mx - mn) <= 2.0) & m).astype(np.uint8)
+    flat_dark = float(flat.mean())
+
+    score = sc_dark / max(float(sc_thr), 1e-6) + flat_dark / max(float(flat_thr), 1e-6)
+    trigger = bool(dark_frac >= float(min_dark_frac) and (sc_dark > float(sc_thr) or flat_dark > float(flat_thr)))
+    return {"dark_frac": dark_frac, "sc_dark": sc_dark, "flat_dark": flat_dark,
+            "amp_dark": amp_dark, "score": score, "trigger": trigger}
+

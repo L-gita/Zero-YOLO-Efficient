@@ -522,3 +522,74 @@ def self_test(verbose=True):
     chk("边缘自匹配 recall=1", abs(r - 1.0) < 1e-6, r)
 
     return (len(fails) == 0, fails)
+
+def flat_patch_stats(u8, tol=2, win=5, min_frac=8e-4):
+    """检测"大片马赛克/平台"：统计成片的低变化区域。
+
+    做法：
+      1) 用 5×5 的 max-min ≤ tol 判定"平坦像素"；
+      2) 对平坦像素做连通域，只保留面积 ≥ min_frac×H×W 的块；
+      3) 输出 最大块面积占比、平坦块总占比、块数、以及"平台间硬边"数量。
+
+    返回 dict(max_patch_pct, total_patch_pct, n_patches, plateau_edge_pct, mean_patch_Y)。
+    这是"马赛克严重程度"的直接度量（不看全图均值），用于决定是否需要抗马赛克分支。
+    """
+    arr = np.ascontiguousarray(np.asarray(u8, np.uint8))
+    y = cv2.cvtColor(arr, cv2.COLOR_RGB2YCrCb)[..., 0].astype(np.float32)
+    h, w = y.shape
+    yr = cv2.resize(y, (max(w // 4, 16), max(h // 4, 16)), interpolation=cv2.INTER_AREA)
+    k = np.ones((win, win), np.uint8)
+    mx = cv2.dilate(yr, k)
+    mn = -cv2.dilate(-yr, k)
+    flat = ((mx - mn) <= float(tol)).astype(np.uint8)
+    n, lab, stats, _ = cv2.connectedComponentsWithStats(flat, connectivity=8)
+    min_area = float(min_frac) * flat.size
+    good = [i for i in range(1, n) if stats[i, cv2.CC_STAT_AREA] >= min_area]
+    area = stats[1:, cv2.CC_STAT_AREA].astype(np.float32) if n > 1 else np.zeros(0, np.float32)
+    max_pct = float(area.max() / flat.size * 100.0) if area.size else 0.0
+    tot_pct = float(area[area >= min_area].sum() / flat.size * 100.0) if area.size else 0.0
+    # 平台内部梯度 → 平台之间的"硬边"（在 1/4 分辨率上算）
+    gy, gx = np.gradient(yr)
+    gm = np.sqrt(gx * gx + gy * gy)
+    edge_pct = float((gm > 6.0).mean() * 100.0)
+    # 被判定为平坦块的那些块的亮度（排除纯黑背景）
+    means = []
+    for i in good:
+        m = lab == i
+        means.append(float(y[: 0].size) if False else float(np.mean(cv2.resize(y, (yr.shape[1], yr.shape[0]), interpolation=cv2.INTER_AREA)[m])))
+    return {
+        "max_patch_pct": max_pct,
+        "total_patch_pct": tot_pct,
+        "n_patches": int(len(good)),
+        "plateau_edge_pct": edge_pct,
+        "mean_patch_Y": float(np.mean(means)) if means else 0.0,
+    }
+
+def chroma_patch_stats(u8, amp_thr=10.0, flat_std=3.0, win=5, min_frac=1e-3):
+    """检测"彩色大块/色斑马赛克"：成片的、颜色明显且内部均匀的区域。
+
+    与 colored_blob_share 的区别：这里要求"内部均匀"（局部色度 std 小），
+    所以只抓"糊成一片的色块"，不会把真实彩色物体（有纹理）误判成马赛克。
+      amp  = |Cb-128| + |Cr-128|（0~510）
+      flat = 5×5 内 amp 的 std ≤ flat_std
+      patch= flat & (amp ≥ amp_thr) 的连通域，面积 ≥ min_frac
+    返回 dict(max_patch_pct, total_patch_pct, n_patches, mean_patch_amp)。
+    """
+    arr = np.ascontiguousarray(np.asarray(u8, np.uint8))
+    ycc = cv2.cvtColor(arr, cv2.COLOR_RGB2YCrCb).astype(np.float32)
+    amp = np.abs(ycc[..., 1] - 128.0) + np.abs(ycc[..., 2] - 128.0)
+    h, w = amp.shape
+    sm = cv2.blur(amp, (win, win))
+    sm2 = cv2.blur(amp * amp, (win, win))
+    std = np.sqrt(np.maximum(sm2 - sm * sm, 0.0))
+    flat = ((std <= float(flat_std)) & (amp >= float(amp_thr))).astype(np.uint8)
+    n, lab, stats, _ = cv2.connectedComponentsWithStats(flat, connectivity=8)
+    min_area = float(min_frac) * flat.size
+    keep = [i for i in range(1, n) if stats[i, cv2.CC_STAT_AREA] >= min_area]
+    area = stats[1:, cv2.CC_STAT_AREA].astype(np.float32) if n > 1 else np.zeros(0, np.float32)
+    max_pct = float(area.max() / flat.size * 100.0) if area.size else 0.0
+    tot_pct = float(area[area >= min_area].sum() / flat.size * 100.0) if area.size else 0.0
+    amps = [float(amp[lab == i].mean()) for i in keep]
+    return {"max_patch_pct": max_pct, "total_patch_pct": tot_pct,
+            "n_patches": len(keep), "mean_patch_amp": float(np.mean(amps)) if amps else 0.0}
+

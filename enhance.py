@@ -200,6 +200,56 @@ def collect_inputs(paths):
     return sorted(dict.fromkeys(files))
 
 
+
+def _to_u8(raw):
+    if isinstance(raw, np.ndarray) and raw.dtype != np.uint8:
+        return (np.clip(raw, 0, 1) * 255.0 + 0.5).astype(np.uint8)
+    return np.asarray(raw).astype(np.uint8)
+
+
+def _normal_post(u8, im, args, pp, cn_in):
+    """常规流程的输出侧：只对色度做轻度平滑（不动亮度/纹理）。"""
+    if args.chroma_mode == "light":
+        _s = float(pp.chroma_light_strength(cn_in))
+        if _s > 0:
+            _noise = float(pp.estimate_noise(u8))
+            u8 = pp.chroma_denoise_flat(u8, np.asarray(im), _noise, strength=_s, target_amp=None)
+            u8 = pp.quantize8(np.asarray(u8, dtype=np.float32))
+    elif args.chroma_mode == "desat":
+        _ycc = cv2.cvtColor(u8.astype(np.float32), cv2.COLOR_RGB2YCrCb)
+        _k = 1.0 - 0.15 * min(1.0, float(pp.chroma_light_strength(cn_in)))
+        _ycc[..., 1] = 128 + (_ycc[..., 1] - 128) * _k
+        _ycc[..., 2] = 128 + (_ycc[..., 2] - 128) * _k
+        u8 = np.clip(cv2.cvtColor(_ycc, cv2.COLOR_YCrCb2RGB), 0, 255).astype(np.uint8)
+    return u8
+
+
+def _near_black_post(u8, im, args, pp):
+    """抗马赛克分支的输出侧：色度引导平滑 + 近黑限增益（中性抬亮/保结构）。"""
+    _cn_nb = float(pp.estimate_chroma_noise(np.asarray(im)))
+    _s_nb = (float(np.clip(0.35 + 0.9 * _cn_nb, 0.35, 1.0))
+             if args.nb_strength == "auto" else 1.0)
+    if args.near_black_mode == "off":
+        print("    [近黑] off：不做任何后处理（等价模型原样输出）")
+        return np.asarray(u8, np.uint8)
+    if args.near_black_mode == "light":
+        print(f"    [近黑] light：只做色度轻平滑（强度 {_s_nb:.2f}），不抬亮")
+        u8 = pp.chroma_guided_smooth(u8, luma_guide=u8, radius=2, eps=1e-3, strength=0.35 * _s_nb)
+        return pp.quantize8(np.asarray(u8, np.float32))
+    print(f"    [近黑] 色度噪声 {_cn_nb:.2f} → 强度 {_s_nb:.2f}（{args.near_black_mode}，γ={args.dark_gamma:g}）")
+    u8 = pp.chroma_guided_smooth(u8, luma_guide=u8, radius=2, eps=1e-3, strength=0.5 * _s_nb)
+    if args.near_black_mode == "cap":
+        u8 = pp.quantize8(pp.limit_dark_gain_cap(
+            u8, np.asarray(im), l0=3.0, l1=12.0, gain_cap=args.dark_gain_cap,
+            strength=0.80 * _s_nb, smooth_radius=args.dark_smooth,
+            black_anchor=args.nb_black_anchor),)
+    else:
+        u8 = pp.quantize8(pp.limit_dark_gain(
+            u8, np.asarray(im), l0=3.0, l1=12.0, gamma=args.dark_gamma,
+            strength=0.80 * _s_nb, smooth_radius=args.dark_smooth,
+            black_anchor=args.nb_black_anchor),)
+    return u8
+
 def main():
     ap = argparse.ArgumentParser(description="用 Zero-DCE 增强自己的照片（可选马赛克预处理）")
     ap.add_argument("inputs", nargs="+", help="照片文件或文件夹（可多个）")
@@ -228,6 +278,12 @@ def main():
                     help="近黑分支的亮度门槛（默认 5.0；仅消融实验用，正式版勿改）")
     ap.add_argument("--near-black-mode", choices=["replace", "cap", "light", "off"], default="replace",
                     help="近黑分支处理：replace=中性抬亮替换（默认）；light=只做色度轻平滑、不抬亮；off=不做后处理（等价模型原样）；cap=限增益实验档")
+    ap.add_argument("--gate-mode", choices=["score", "off"], default="score",
+                    help="分支选择：score=先跑常规流程，再按输出暗区的马赛克评分决定是否改用抗马赛克分支（默认）；off=旧逻辑（输入 mean<5 硬分流）")
+    ap.add_argument("--gate-sc", type=float, default=2.0,
+                    help="gate 阈值：输出暗区残余色度高频噪声（默认 2.0）")
+    ap.add_argument("--gate-flat", type=float, default=0.03,
+                    help="gate 阈值：输出暗区平坦块占比（0~1，默认 0.03）")
     ap.add_argument("--nb-black-anchor", type=float, default=0.0,
                     help="近黑分支黑点重锚（0=关；3~8 灰阶）：把中性抬亮的灰底压掉，减少画面发灰")
     ap.add_argument("--nb-strength", choices=["auto", "fixed"], default="fixed",
@@ -318,34 +374,20 @@ def main():
 
         t0 = time.time()
         try:
-            # ① 增强前的预处理：auto=场景自适应（E10），否则按手动/旧预设参数
+            # ① 输入侧预处理
+            #    auto 模式：统一先走"常规流程" pass1（不做亮度预处理）；
+            #    是否改用"抗马赛克分支" pass2，由输出侧评分（--gate-mode score）决定，不再看全图均值。
             pre = im
             info = None
             _skipped = False
+            _near_black = False
+            _cn_in = 0.0
+            _dec = None
             if auto_mode:
-                # A 档：按图像均值/色度噪声自动决定 常规（仅色度轻平滑）/ 近黑（强处理）（见 scripts/preprocess.py: auto_decision）
-                if args.auto_strength < 0:
-                    # A 档：按图像内容自动决定强度（跳过 / 轻度 / 常规 / 近黑）
-                    _dec = pp.auto_decision(np.asarray(im), mean_thr=args.near_black_mean)
-                    s_eff = _dec["s_eff"]
-                    print(f"    [判定] 均值 {_dec['mean']:5.1f}  色度噪声 {_dec['chroma_noise']:4.2f} "
-                          f"→ {_dec['mode']}（强度 {s_eff:.2f}，近黑门槛 {args.near_black_mean:g}）")
-                    _mode = _dec["mode"]
-                else:
-                    s_eff = args.auto_strength
-                    _dec = None
-                    _mode = None
-                if s_eff <= 0.0:
-                    # 常规暗图：不做输入侧预处理（色度噪声 <0.3 时连色度也不动，输出与 "-m sice" 逐像素一致）
-                    pre = im
-                    _skipped = True
-                    print("    [常规] 不做亮度预处理（色度侧稍后按噪声强度轻平滑）")
-                else:
-                    info = pp.auto_preprocess(np.asarray(im), strength=s_eff)
-                    pre = Image.fromarray(info["img"])
-                    print(f"    [auto] 均值 {info['mean']:5.1f}  噪声σ {info['noise']:4.2f}  "
-                          f"块效应 {info['blockiness']:.3f} → 降噪×{info['k']:.2f}  "
-                          f"去块={'开' if info['deblock'] else '关'}  轻抬={'开' if info['prelift'] else '关'}")
+                pre = im
+                _skipped = True
+                _dec = pp.auto_decision(np.asarray(im), mean_thr=args.near_black_mean)
+                _cn_in = float(_dec["chroma_noise"])
             elif use_pre:
                 pre = Image.fromarray(pp.preprocess(
                     np.asarray(im), denoise=args.denoise,
@@ -353,78 +395,35 @@ def main():
             # ② Zero-DCE 增强（bit16 时保留 float 结果，避免再被压回 8-bit）
             _need_float = args.bit16
             raw, mode = enhance_image(net, pre, args.tile, return_float=_need_float)
-            # ③ 增强后的处理：auto=近黑限增益（只动亮度）+ 近黑区掩码色度降噪；否则用旧逻辑
-            if auto_mode and s_eff <= 0.0:
-                # 常规暗图：亮度侧不处理；若 --chroma-mode light，则只对色度做轻度平滑（不动亮度/纹理）
-                u8 = (np.clip(raw, 0, 1) * 255.0 + 0.5).astype(np.uint8) if (isinstance(raw, np.ndarray) and raw.dtype != np.uint8) else np.asarray(raw).astype(np.uint8)
-                if args.chroma_mode == "light":
-                    _cn = pp.estimate_chroma_noise(np.asarray(im))
-                    # 色度本来就很干净（<0.3）就不动，避免"越降越差"
-                    _s = float(pp.chroma_light_strength(_cn))
-                    _noise = float(pp.estimate_noise(u8))
-                    u8 = pp.chroma_denoise_flat(u8, np.asarray(im), _noise, strength=_s, target_amp=None)
-                    u8 = pp.quantize8(np.asarray(u8, dtype=np.float32))
-                    print(f"    [light] 仅色度轻度平滑：色度噪声 {_cn:.2f} → 强度 {_s:.2f}（亮度/纹理不动）")
+            # ③ 输出侧处理
+            if auto_mode:
+                u8 = _normal_post(_to_u8(raw), im, args, pp, _cn_in)
+                _gate_src = "常规输出"
+                if args.gate_mode == "score":
+                    _sc = pp.mosaic_score(u8, np.asarray(im),
+                                          sc_thr=args.gate_sc, flat_thr=args.gate_flat)
+                    print(f"    [gate] 均值 {_dec['mean']:5.1f} 色度噪声 {_cn_in:4.2f} | 输出暗区 "
+                          f"{_sc['dark_frac'] * 100:4.1f}%  残余色噪 {_sc['sc_dark']:.2f}  "
+                          f"平坦块 {_sc['flat_dark'] * 100:4.2f}%  → "
+                          f"{'触发抗马赛克分支' if _sc['trigger'] else '保持常规输出'}")
+                    if _sc["trigger"]:
+                        _pre2 = pp.auto_preprocess(np.asarray(im), strength=1.0)
+                        _raw2, _ = enhance_image(net, Image.fromarray(_pre2["img"]),
+                                                 args.tile, return_float=args.bit16)
+                        u8 = _near_black_post(_to_u8(_raw2), im, args, pp)
+                        _near_black = True
+                        _gate_src = "抗马赛克分支"
+                elif _dec["mode"] == "near_black":
+                    # 旧逻辑（--gate-mode off）：按输入平均亮度硬分流
+                    _pre2 = pp.auto_preprocess(np.asarray(im), strength=1.0)
+                    _raw2, _ = enhance_image(net, Image.fromarray(_pre2["img"]),
+                                             args.tile, return_float=args.bit16)
+                    u8 = _near_black_post(_to_u8(_raw2), im, args, pp)
+                    _near_black = True
+                    _gate_src = "抗马赛克分支(按均值)"
                 out_f = u8.astype(np.float32) / 255.0
                 out = out_f if args.bit16 else Image.fromarray(u8)
-            elif auto_mode:
-                u8 = (np.clip(raw, 0, 1) * 255.0 + 0.5).astype(np.uint8) if (isinstance(raw, np.ndarray) and raw.dtype != np.uint8) else np.asarray(raw).astype(np.uint8)
-                # E10 后处理 v2（分两档）：
-                #   mean<5 的"几乎全黑"图：走中性抬亮（E9 路线，抑制彩色大斑）
-                #   其余暗图：只在"低信号平坦区"平滑色度，不动亮度（保留深色区细节与颜色）
-                if info["mean"] < 5.0:
-                    if args.chroma_mode != "none" or v4_mode:
-                        print("    [提示] 近黑图走近黑分支，--chroma-mode / --preprocess v4 在此分支不生效")
-                    _cn_nb = float(pp.estimate_chroma_noise(np.asarray(im)))
-                    _s_nb = (float(np.clip(0.35 + 0.9 * _cn_nb, 0.35, 1.0))
-                             if args.nb_strength == "auto" else float(s_eff))
-                    if args.near_black_mode == "off":
-                        print("    [近黑] off：不做任何后处理（等价模型原样输出）")
-                        u8 = np.asarray(u8, np.uint8)
-                    elif args.near_black_mode == "light":
-                        print(f"    [近黑] light：只做色度轻平滑（强度 {_s_nb:.2f}），不抬亮")
-                        u8 = pp.chroma_guided_smooth(u8, luma_guide=u8, radius=2, eps=1e-3,
-                                                     strength=0.35 * _s_nb)
-                        u8 = pp.quantize8(np.asarray(u8, np.float32))
-                    else:
-                        print(f"    [近黑] 色度噪声 {_cn_nb:.2f} → 强度 {_s_nb:.2f}（{args.near_black_mode}，γ={args.dark_gamma:g}）")
-                        u8 = pp.chroma_guided_smooth(u8, luma_guide=u8, radius=2, eps=1e-3,
-                                                     strength=0.5 * _s_nb)
-                        if args.near_black_mode == "cap":
-                            u8 = pp.quantize8(pp.limit_dark_gain_cap(
-                                u8, np.asarray(im), l0=3.0, l1=12.0, gain_cap=args.dark_gain_cap,
-                                strength=0.80 * _s_nb, smooth_radius=args.dark_smooth,
-                                black_anchor=args.nb_black_anchor),)
-                        else:
-                            u8 = pp.quantize8(pp.limit_dark_gain(
-                                u8, np.asarray(im), l0=3.0, l1=12.0, gamma=args.dark_gamma,
-                                strength=0.80 * _s_nb, smooth_radius=args.dark_smooth,
-                                black_anchor=args.nb_black_anchor),)
-                    out_f = u8.astype(np.float32) / 255.0
-                    out = out_f if args.bit16 else Image.fromarray(u8)
-                else:
-                    if v4_mode:
-                        # v4（A+B）：色度噪声判据 + 引导羽化，只动色度、不动亮度结构
-                        _v4 = ppv4.chroma_denoise_v4(u8, strength=args.v4_strength,
-                                                    tau=args.v4_tau, beta=args.v4_beta,
-                                                    guide_radius=args.v4_guide)
-                        u8 = pp.quantize8(_v4.astype(np.float32))
-                    elif args.chroma_mode == "smooth":
-                        u8 = pp.chroma_denoise_flat(u8, np.asarray(im), info["noise"],
-                                                    strength=min(1.2, max(0.0, info["k"] * 0.45 * s_eff)),
-                                                    target_amp=None)
-                        u8 = pp.quantize8(u8)
-                    elif args.chroma_mode == "desat":
-                        # 全局、等比去饱和：不产生局部平台，因此不会新增"色块分界线"
-                        _ycc = cv2.cvtColor(u8.astype(np.float32), cv2.COLOR_RGB2YCrCb)
-                        _k = 1.0 - 0.15 * min(1.0, s_eff)
-                        _ycc[..., 1] = 128 + (_ycc[..., 1] - 128) * _k
-                        _ycc[..., 2] = 128 + (_ycc[..., 2] - 128) * _k
-                        u8 = np.clip(cv2.cvtColor(_ycc, cv2.COLOR_YCrCb2RGB), 0, 255).astype(np.uint8)
-                    else:
-                        u8 = pp.quantize8(u8.astype(np.float32))
-                out_f = u8.astype(np.float32) / 255.0
-                out = out_f if args.bit16 else Image.fromarray(u8)
+                mode = f"{mode}, {_gate_src}"
             elif use_post:
                 if isinstance(raw, np.ndarray) and raw.dtype != np.uint8:
                     u8 = (np.clip(raw, 0, 1) * 255.0 + 0.5).astype(np.uint8)
@@ -456,7 +455,6 @@ def main():
             # 只有"启用了预处理"时才自动加暗部补偿；-m sice（纯原版）必须保持原样
             _pre_on = auto_mode or (args.preprocess or "none").lower() != "none"
             _m = float(np.mean(np.asarray(im.convert("L"), dtype=np.float32)))
-            _near_black = (_mode == "near_black") if auto_mode else False
             # 近黑分支已经做过"近黑限增益（含中性抬亮）"，再叠 +4 级会重复抬暗部 → 跳过
             _lift = 4.0 if (_m < 15.0 and _pre_on and not _near_black) else 0.0
         if _skipped:
