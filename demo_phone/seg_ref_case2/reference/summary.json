@@ -1,0 +1,20 @@
+[
+  {
+    "image": "C:\\Users\\12983\\Documents\\repro\\demo_phone\\seg_ref_case2\\reference.png",
+    "size": "4096x3072",
+    "plain": {
+      "n": 7,
+      "t": 0.271,
+      "n_crops": 1,
+      "objects": [
+        "bottle:0.95",
+        "bottle:0.94",
+        "cup:0.91",
+        "book:0.84",
+        "bottle:0.84",
+        "bottle:0.76",
+        "laptop:0.38"
+      ]
+    }
+  }
+]

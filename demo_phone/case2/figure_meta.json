@@ -1,0 +1,54 @@
+{
+  "figure": "C:\\Users\\12983\\Documents\\repro\\docs\\fig_phone_case2_nearblack.png",
+  "note": "左列=参考图/输入，右侧为 原版基线 与 去马赛克最终版 的增强结果；显示倍率已标注",
+  "seg_map": [
+    {
+      "variant": "single_base",
+      "mask_mAP50": 0.7254,
+      "mask_mAP50_95": 0.5136,
+      "box_mAP50": 0.7254,
+      "mask_P": 0.2679,
+      "mask_R": 0.75
+    },
+    {
+      "variant": "single_final",
+      "mask_mAP50": 0.7254,
+      "mask_mAP50_95": 0.4538,
+      "box_mAP50": 0.7254,
+      "mask_P": 0.2917,
+      "mask_R": 0.75
+    },
+    {
+      "variant": "mf4_base",
+      "mask_mAP50": 0.7462,
+      "mask_mAP50_95": 0.6374,
+      "box_mAP50": 0.7462,
+      "mask_P": 0.5299,
+      "mask_R": 0.7337
+    },
+    {
+      "variant": "mf4_final",
+      "mask_mAP50": 0.7462,
+      "mask_mAP50_95": 0.5037,
+      "box_mAP50": 0.7462,
+      "mask_P": 0.6597,
+      "mask_R": 0.75
+    },
+    {
+      "variant": "mf8_base",
+      "mask_mAP50": 0.7462,
+      "mask_mAP50_95": 0.657,
+      "box_mAP50": 0.7462,
+      "mask_P": 0.5848,
+      "mask_R": 0.6847
+    },
+    {
+      "variant": "mf8_final",
+      "mask_mAP50": 0.7462,
+      "mask_mAP50_95": 0.4709,
+      "box_mAP50": 0.7462,
+      "mask_P": 0.3542,
+      "mask_R": 0.75
+    }
+  ]
+}

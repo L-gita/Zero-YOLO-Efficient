@@ -1,0 +1,63 @@
+{
+  "pseudo_gt": {
+    "npz": "C:\\Users\\12983\\Documents\\repro\\demo_phone\\seg_ref_case2\\reference\\reference\\plain\\reference_masks.npz",
+    "classes": [
+      39,
+      41,
+      63,
+      73
+    ],
+    "n_masks": 7,
+    "n_polygons": 7
+  },
+  "rows": [
+    {
+      "variant": "single_base",
+      "mask_mAP50": 0.7254,
+      "mask_mAP50_95": 0.5136,
+      "box_mAP50": 0.7254,
+      "mask_P": 0.2679,
+      "mask_R": 0.75
+    },
+    {
+      "variant": "single_final",
+      "mask_mAP50": 0.7254,
+      "mask_mAP50_95": 0.4538,
+      "box_mAP50": 0.7254,
+      "mask_P": 0.2917,
+      "mask_R": 0.75
+    },
+    {
+      "variant": "mf4_base",
+      "mask_mAP50": 0.7462,
+      "mask_mAP50_95": 0.6374,
+      "box_mAP50": 0.7462,
+      "mask_P": 0.5299,
+      "mask_R": 0.7337
+    },
+    {
+      "variant": "mf4_final",
+      "mask_mAP50": 0.7462,
+      "mask_mAP50_95": 0.5037,
+      "box_mAP50": 0.7462,
+      "mask_P": 0.6597,
+      "mask_R": 0.75
+    },
+    {
+      "variant": "mf8_base",
+      "mask_mAP50": 0.7462,
+      "mask_mAP50_95": 0.657,
+      "box_mAP50": 0.7462,
+      "mask_P": 0.5848,
+      "mask_R": 0.6847
+    },
+    {
+      "variant": "mf8_final",
+      "mask_mAP50": 0.7462,
+      "mask_mAP50_95": 0.4709,
+      "box_mAP50": 0.7462,
+      "mask_P": 0.3542,
+      "mask_R": 0.75
+    }
+  ]
+}

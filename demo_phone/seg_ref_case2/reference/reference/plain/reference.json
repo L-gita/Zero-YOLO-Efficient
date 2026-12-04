@@ -1,0 +1,216 @@
+{
+  "image": "reference",
+  "image_size": [
+    4096,
+    3072
+  ],
+  "backend": "plain",
+  "weights": "yolov8s-seg.pt",
+  "imgsz": 1280,
+  "conf": 0.2,
+  "iou": 0.7,
+  "n_objects": 7,
+  "n_crops": 1,
+  "shape": null,
+  "grid": null,
+  "aspect_err": null,
+  "time_total_s": 0.271,
+  "instances": [
+    {
+      "index": 0,
+      "class_id": 39,
+      "class_name": "bottle",
+      "score": 0.9514,
+      "box_yolo": [
+        2367,
+        755,
+        2840,
+        2049
+      ],
+      "box_mask_tight": [
+        2368,
+        755,
+        2842,
+        2051
+      ],
+      "box_mask_dilated": [
+        2366,
+        753,
+        2844,
+        2053
+      ],
+      "mask_area": 453747,
+      "mask_ratio": 0.03606,
+      "mask_path": "masks\\000_bottle_0.95.png",
+      "crop_path": "crops\\000_bottle_0.95.jpg"
+    },
+    {
+      "index": 1,
+      "class_id": 39,
+      "class_name": "bottle",
+      "score": 0.9448,
+      "box_yolo": [
+        699,
+        1248,
+        1257,
+        2328
+      ],
+      "box_mask_tight": [
+        701,
+        1251,
+        1254,
+        2330
+      ],
+      "box_mask_dilated": [
+        699,
+        1249,
+        1256,
+        2332
+      ],
+      "mask_area": 409291,
+      "mask_ratio": 0.03253,
+      "mask_path": "masks\\001_bottle_0.94.png",
+      "crop_path": "crops\\001_bottle_0.94.jpg"
+    },
+    {
+      "index": 2,
+      "class_id": 41,
+      "class_name": "cup",
+      "score": 0.9139,
+      "box_yolo": [
+        1726,
+        1535,
+        2112,
+        2060
+      ],
+      "box_mask_tight": [
+        1728,
+        1536,
+        2112,
+        2061
+      ],
+      "box_mask_dilated": [
+        1726,
+        1534,
+        2114,
+        2063
+      ],
+      "mask_area": 164980,
+      "mask_ratio": 0.01311,
+      "mask_path": "masks\\002_cup_0.91.png",
+      "crop_path": "crops\\002_cup_0.91.jpg"
+    },
+    {
+      "index": 3,
+      "class_id": 73,
+      "class_name": "book",
+      "score": 0.8433,
+      "box_yolo": [
+        2835,
+        2064,
+        3672,
+        2944
+      ],
+      "box_mask_tight": [
+        2835,
+        2067,
+        3670,
+        2944
+      ],
+      "box_mask_dilated": [
+        2833,
+        2065,
+        3672,
+        2946
+      ],
+      "mask_area": 482176,
+      "mask_ratio": 0.03832,
+      "mask_path": "masks\\003_book_0.84.png",
+      "crop_path": "crops\\003_book_0.84.jpg"
+    },
+    {
+      "index": 4,
+      "class_id": 39,
+      "class_name": "bottle",
+      "score": 0.8354,
+      "box_yolo": [
+        1190,
+        49,
+        1364,
+        589
+      ],
+      "box_mask_tight": [
+        1190,
+        51,
+        1363,
+        592
+      ],
+      "box_mask_dilated": [
+        1188,
+        49,
+        1365,
+        594
+      ],
+      "mask_area": 64533,
+      "mask_ratio": 0.00513,
+      "mask_path": "masks\\004_bottle_0.84.png",
+      "crop_path": "crops\\004_bottle_0.84.jpg"
+    },
+    {
+      "index": 5,
+      "class_id": 39,
+      "class_name": "bottle",
+      "score": 0.7647,
+      "box_yolo": [
+        1843,
+        932,
+        2152,
+        1705
+      ],
+      "box_mask_tight": [
+        1843,
+        934,
+        2150,
+        1706
+      ],
+      "box_mask_dilated": [
+        1841,
+        932,
+        2152,
+        1708
+      ],
+      "mask_area": 181023,
+      "mask_ratio": 0.01439,
+      "mask_path": "masks\\005_bottle_0.76.png",
+      "crop_path": "crops\\005_bottle_0.76.jpg"
+    },
+    {
+      "index": 6,
+      "class_id": 63,
+      "class_name": "laptop",
+      "score": 0.3765,
+      "box_yolo": [
+        409,
+        965,
+        1695,
+        1901
+      ],
+      "box_mask_tight": [
+        410,
+        966,
+        1696,
+        1904
+      ],
+      "box_mask_dilated": [
+        408,
+        964,
+        1698,
+        1906
+      ],
+      "mask_area": 586215,
+      "mask_ratio": 0.04659,
+      "mask_path": "masks\\006_laptop_0.38.png",
+      "crop_path": "crops\\006_laptop_0.38.jpg"
+    }
+  ]
+}
