@@ -1,0 +1,39 @@
+{
+  "pseudo_gt_instances": 5,
+  "polygons": 6,
+  "rows": [
+    {
+      "variant": "single_base",
+      "mask_mAP50": 0.3315,
+      "mask_mAP50_95": 0.2734,
+      "box_mAP50": 0.3315,
+      "mask_P": 0.2024,
+      "mask_R": 0.5
+    },
+    {
+      "variant": "single_final",
+      "mask_mAP50": 0.3315,
+      "mask_mAP50_95": 0.2569,
+      "box_mAP50": 0.3315,
+      "mask_P": 0.2167,
+      "mask_R": 0.5
+    },
+    {
+      "variant": "mf_base",
+      "mask_mAP50": 0.4975,
+      "mask_mAP50_95": 0.4726,
+      "box_mAP50": 0.4975,
+      "mask_P": 0.6245,
+      "mask_R": 0.469
+    },
+    {
+      "variant": "mf_final",
+      "mask_mAP50": 0.4975,
+      "mask_mAP50_95": 0.4726,
+      "box_mAP50": 0.4975,
+      "mask_P": 0.6411,
+      "mask_R": 0.4676
+    }
+  ],
+  "note": "1 张场景 / 5 个实例的伪 GT，mAP 仅同场景内横向可比"
+}

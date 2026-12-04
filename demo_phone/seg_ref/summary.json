@@ -1,0 +1,22 @@
+[
+  {
+    "image": "C:\\Users\\12983\\Documents\\repro\\demo_phone\\frames\\reference.png",
+    "size": "4096x3072",
+    "patch": {
+      "n": 9,
+      "t": 1.843,
+      "n_crops": 48,
+      "objects": [
+        "cup:0.77",
+        "cup:0.77",
+        "cup:0.60",
+        "cup:0.43",
+        "cup:0.59",
+        "bed:0.49",
+        "toilet:0.64",
+        "toothbrush:0.28",
+        "toothbrush:0.29"
+      ]
+    }
+  }
+]

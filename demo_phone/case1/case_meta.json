@@ -1,0 +1,34 @@
+{
+  "n_frames": 5,
+  "bad_frames": [
+    "IMG_20261204_194831.dng.baiduyun.p.downloading",
+    "IMG_20261204_194843.dng.baiduyun.p.downloading",
+    "IMG_20261204_194852.dng.baiduyun.p.downloading"
+  ],
+  "size": [
+    4096,
+    3072
+  ],
+  "single_frame": "IMG_20261204_194855.dng.baiduyun.p.downloading",
+  "frames": [
+    "IMG_20261204_194855.dng.baiduyun.p.downloading",
+    "IMG_20261204_194902.dng.baiduyun.p.downloading",
+    "IMG_20261204_194906.dng.baiduyun.p.downloading",
+    "IMG_20261204_194908.dng",
+    "IMG_20261204_194910.dng"
+  ],
+  "target_median_linear": 0.0015176349552348256,
+  "median_linear": {
+    "IMG_20261204_194855.dng.baiduyun.p.downloading": 0.0015176349552348256,
+    "IMG_20261204_194902.dng.baiduyun.p.downloading": 0.0009105809731408954,
+    "IMG_20261204_194906.dng.baiduyun.p.downloading": 0.0009105809731408954,
+    "IMG_20261204_194908.dng": 0.0015176349552348256,
+    "IMG_20261204_194910.dng": 0.0015176349552348256
+  },
+  "variants": {
+    "single_base": "demo_phone\\case1\\variants\\single_base.png",
+    "single_final": "demo_phone\\case1\\variants\\single_final.png",
+    "mf_base": "demo_phone\\case1\\variants\\mf_base.png",
+    "mf_final": "demo_phone\\case1\\variants\\mf_final.png"
+  }
+}

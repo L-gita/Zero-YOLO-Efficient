@@ -1,0 +1,5 @@
+﻿variant,path,brightness,chroma_noise,detail_std8,pe_a,pe_b,colored_blob,psnr,ssim,f_b_raw,f_b_norm,f_b_raw_P,f_b_raw_R,edge_P_vs_ref,edge_R_vs_ref,saturation
+single_base,demo_phone\case1\variants\single_base.png,54.107,13.4757,18.273,44.872,203.937,92.04,11.182,0.0871,0.1509,0.2243,0.0816,0.9996,0.1033,0.9999,208.883
+single_final,demo_phone\case1\variants\single_final.png,54.23,10.518,18.124,47.644,166.866,89.78,11.358,0.0984,0.151,0.2243,0.0817,0.9996,0.1033,0.9999,205.507
+mf_base,demo_phone\case1\variants\mf_base.png,55.057,7.7577,9.958,54.72,262.768,92.35,11.876,0.2071,0.1715,0.2263,0.094,0.9722,0.1174,0.9883,185.513
+mf_final,demo_phone\case1\variants\mf_final.png,55.066,4.8872,9.943,52.69,157.09,91.14,11.986,0.2416,0.1718,0.2263,0.0942,0.9714,0.1176,0.9879,178.483

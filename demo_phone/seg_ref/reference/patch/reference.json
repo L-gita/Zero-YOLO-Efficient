@@ -1,0 +1,278 @@
+{
+  "image": "reference",
+  "image_size": [
+    4096,
+    3072
+  ],
+  "backend": "patch",
+  "weights": "best.pt",
+  "imgsz": 640,
+  "conf": 0.25,
+  "iou": 0.7,
+  "n_objects": 9,
+  "n_crops": 48,
+  "shape": [
+    640,
+    640
+  ],
+  "grid": [
+    8,
+    6
+  ],
+  "aspect_err": 0.0132,
+  "time_total_s": 1.843,
+  "instances": [
+    {
+      "index": 0,
+      "class_id": 41,
+      "class_name": "cup",
+      "score": 0.7675,
+      "box_yolo": [
+        1544,
+        1568,
+        1959,
+        2101
+      ],
+      "box_mask_tight": [
+        1546,
+        1570,
+        1961,
+        2102
+      ],
+      "box_mask_dilated": [
+        1544,
+        1568,
+        1963,
+        2104
+      ],
+      "mask_area": 184401,
+      "mask_ratio": 0.01465,
+      "mask_path": "masks\\000_cup_0.77.png",
+      "crop_path": "crops\\000_cup_0.77.jpg"
+    },
+    {
+      "index": 1,
+      "class_id": 41,
+      "class_name": "cup",
+      "score": 0.766,
+      "box_yolo": [
+        2458,
+        970,
+        2717,
+        1615
+      ],
+      "box_mask_tight": [
+        2460,
+        971,
+        2717,
+        1617
+      ],
+      "box_mask_dilated": [
+        2458,
+        969,
+        2719,
+        1619
+      ],
+      "mask_area": 144096,
+      "mask_ratio": 0.01145,
+      "mask_path": "masks\\001_cup_0.77.png",
+      "crop_path": "crops\\001_cup_0.77.jpg"
+    },
+    {
+      "index": 2,
+      "class_id": 41,
+      "class_name": "cup",
+      "score": 0.602,
+      "box_yolo": [
+        1672,
+        1455,
+        1992,
+        1744
+      ],
+      "box_mask_tight": [
+        1685,
+        1456,
+        1993,
+        1743
+      ],
+      "box_mask_dilated": [
+        1683,
+        1454,
+        1995,
+        1745
+      ],
+      "mask_area": 44614,
+      "mask_ratio": 0.00355,
+      "mask_path": "masks\\002_cup_0.60.png",
+      "crop_path": "crops\\002_cup_0.60.jpg"
+    },
+    {
+      "index": 3,
+      "class_id": 41,
+      "class_name": "cup",
+      "score": 0.433,
+      "box_yolo": [
+        2226,
+        1455,
+        2619,
+        2099
+      ],
+      "box_mask_tight": [
+        2228,
+        1456,
+        2621,
+        2101
+      ],
+      "box_mask_dilated": [
+        2226,
+        1454,
+        2623,
+        2103
+      ],
+      "mask_area": 230131,
+      "mask_ratio": 0.01829,
+      "mask_path": "masks\\003_cup_0.43.png",
+      "crop_path": "crops\\003_cup_0.43.jpg"
+    },
+    {
+      "index": 4,
+      "class_id": 41,
+      "class_name": "cup",
+      "score": 0.5884,
+      "box_yolo": [
+        249,
+        2427,
+        652,
+        2844
+      ],
+      "box_mask_tight": [
+        251,
+        2429,
+        654,
+        2845
+      ],
+      "box_mask_dilated": [
+        249,
+        2427,
+        656,
+        2847
+      ],
+      "mask_area": 137450,
+      "mask_ratio": 0.01092,
+      "mask_path": "masks\\004_cup_0.59.png",
+      "crop_path": "crops\\004_cup_0.59.jpg"
+    },
+    {
+      "index": 5,
+      "class_id": 59,
+      "class_name": "bed",
+      "score": 0.4938,
+      "box_yolo": [
+        2949,
+        1940,
+        3604,
+        2584
+      ],
+      "box_mask_tight": [
+        2950,
+        1941,
+        3605,
+        2586
+      ],
+      "box_mask_dilated": [
+        2948,
+        1939,
+        3607,
+        2588
+      ],
+      "mask_area": 401679,
+      "mask_ratio": 0.03192,
+      "mask_path": "masks\\005_bed_0.49.png",
+      "crop_path": "crops\\005_bed_0.49.jpg"
+    },
+    {
+      "index": 6,
+      "class_id": 61,
+      "class_name": "toilet",
+      "score": 0.6374,
+      "box_yolo": [
+        131,
+        1492,
+        454,
+        1615
+      ],
+      "box_mask_tight": [
+        133,
+        1494,
+        456,
+        1617
+      ],
+      "box_mask_dilated": [
+        131,
+        1492,
+        458,
+        1619
+      ],
+      "mask_area": 32200,
+      "mask_ratio": 0.00256,
+      "mask_path": "masks\\006_toilet_0.64.png",
+      "crop_path": "crops\\006_toilet_0.64.jpg"
+    },
+    {
+      "index": 7,
+      "class_id": 79,
+      "class_name": "toothbrush",
+      "score": 0.279,
+      "box_yolo": [
+        991,
+        476,
+        1260,
+        560
+      ],
+      "box_mask_tight": [
+        993,
+        478,
+        1262,
+        562
+      ],
+      "box_mask_dilated": [
+        991,
+        476,
+        1264,
+        564
+      ],
+      "mask_area": 8412,
+      "mask_ratio": 0.00067,
+      "mask_path": "masks\\007_toothbrush_0.28.png",
+      "crop_path": "crops\\007_toothbrush_0.28.jpg"
+    },
+    {
+      "index": 8,
+      "class_id": 79,
+      "class_name": "toothbrush",
+      "score": 0.2898,
+      "box_yolo": [
+        2457,
+        1276,
+        2598,
+        1342
+      ],
+      "box_mask_tight": [
+        2459,
+        1278,
+        2596,
+        1344
+      ],
+      "box_mask_dilated": [
+        2457,
+        1276,
+        2598,
+        1346
+      ],
+      "mask_area": 7970,
+      "mask_ratio": 0.00063,
+      "mask_path": "masks\\008_toothbrush_0.29.png",
+      "crop_path": "crops\\008_toothbrush_0.29.jpg"
+    }
+  ]
+}

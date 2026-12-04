@@ -1,0 +1,160 @@
+{
+  "image": "reference",
+  "image_size": [
+    4096,
+    3072
+  ],
+  "backend": "plain",
+  "weights": "best.pt",
+  "imgsz": 1280,
+  "conf": 0.2,
+  "iou": 0.7,
+  "n_objects": 5,
+  "n_crops": 1,
+  "shape": null,
+  "grid": null,
+  "aspect_err": null,
+  "time_total_s": 0.252,
+  "instances": [
+    {
+      "index": 0,
+      "class_id": 41,
+      "class_name": "cup",
+      "score": 0.712,
+      "box_yolo": [
+        1550,
+        1575,
+        1958,
+        2143
+      ],
+      "box_mask_tight": [
+        1552,
+        1578,
+        1958,
+        2128
+      ],
+      "box_mask_dilated": [
+        1550,
+        1576,
+        1960,
+        2130
+      ],
+      "mask_area": 182351,
+      "mask_ratio": 0.01449,
+      "mask_path": "masks\\000_cup_0.71.png",
+      "crop_path": "crops\\000_cup_0.71.jpg"
+    },
+    {
+      "index": 1,
+      "class_id": 63,
+      "class_name": "laptop",
+      "score": 0.2575,
+      "box_yolo": [
+        45,
+        970,
+        1511,
+        2102
+      ],
+      "box_mask_tight": [
+        48,
+        973,
+        1514,
+        2105
+      ],
+      "box_mask_dilated": [
+        46,
+        971,
+        1516,
+        2107
+      ],
+      "mask_area": 865234,
+      "mask_ratio": 0.06876,
+      "mask_path": "masks\\001_laptop_0.26.png",
+      "crop_path": "crops\\001_laptop_0.26.jpg"
+    },
+    {
+      "index": 2,
+      "class_id": 39,
+      "class_name": "bottle",
+      "score": 0.2401,
+      "box_yolo": [
+        1674,
+        929,
+        2000,
+        1736
+      ],
+      "box_mask_tight": [
+        1677,
+        931,
+        2000,
+        1738
+      ],
+      "box_mask_dilated": [
+        1675,
+        929,
+        2002,
+        1740
+      ],
+      "mask_area": 186463,
+      "mask_ratio": 0.01482,
+      "mask_path": "masks\\002_bottle_0.24.png",
+      "crop_path": "crops\\002_bottle_0.24.jpg"
+    },
+    {
+      "index": 3,
+      "class_id": 64,
+      "class_name": "mouse",
+      "score": 0.2321,
+      "box_yolo": [
+        1647,
+        2505,
+        2563,
+        3072
+      ],
+      "box_mask_tight": [
+        1648,
+        2506,
+        2554,
+        3072
+      ],
+      "box_mask_dilated": [
+        1646,
+        2504,
+        2556,
+        3072
+      ],
+      "mask_area": 377017,
+      "mask_ratio": 0.02996,
+      "mask_path": "masks\\003_mouse_0.23.png",
+      "crop_path": "crops\\003_mouse_0.23.jpg"
+    },
+    {
+      "index": 4,
+      "class_id": 39,
+      "class_name": "bottle",
+      "score": 0.2311,
+      "box_yolo": [
+        2236,
+        743,
+        2711,
+        2095
+      ],
+      "box_mask_tight": [
+        2237,
+        746,
+        2714,
+        2096
+      ],
+      "box_mask_dilated": [
+        2235,
+        744,
+        2716,
+        2098
+      ],
+      "mask_area": 492647,
+      "mask_ratio": 0.03915,
+      "mask_path": "masks\\004_bottle_0.23.png",
+      "crop_path": "crops\\004_bottle_0.23.jpg"
+    }
+  ]
+}

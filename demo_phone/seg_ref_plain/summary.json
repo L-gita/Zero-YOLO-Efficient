@@ -1,0 +1,18 @@
+[
+  {
+    "image": "C:\\Users\\12983\\Documents\\repro\\demo_phone\\frames\\reference.png",
+    "size": "4096x3072",
+    "plain": {
+      "n": 5,
+      "t": 0.252,
+      "n_crops": 1,
+      "objects": [
+        "cup:0.71",
+        "laptop:0.26",
+        "bottle:0.24",
+        "mouse:0.23",
+        "bottle:0.23"
+      ]
+    }
+  }
+]
