@@ -21,7 +21,7 @@ ROOT = r"C:\Users\12983\Documents\repro"
 CASE = os.path.join(ROOT, "demo_phone", "case2")
 SEGREF = os.path.join(ROOT, "demo_phone", "seg_ref_case2", "reference", "reference", "plain")
 WEIGHTS = r"C:\Users\12983\Documents\yolov8seg\runs\exp\exp_orig\weights\best.pt"
-WANT = ["single_base", "single_final", "mf4_base", "mf4_final", "mf8_base", "mf8_final"]
+WANT = ["mf8_base", "mf8_final", "mf8_cap", "mf8_r45f", "mf8_r45fg"]
 
 
 def mask_to_polygons(mask: np.ndarray) -> list[np.ndarray]:

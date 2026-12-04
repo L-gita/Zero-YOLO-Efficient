@@ -705,6 +705,13 @@ Immerkær 噪声估计、PSNR/SSIM、Canny 边缘 P/R 等 12 类的公式与代�
 - 该组输入均值 9.3 → 走 normal 分支，**未触发近黑分支**；需更暗场景再验
 - 文档：`docs\手机成对实验_第1组_单帧vs5帧平均.md`；图：`docs\fig_phone_case1_compare.png`
 
+### 8.31 亮度与近黑方案（2026-12-04）
+
+- 近黑抬亮 gamma 默认 **0.55 → 0.45**（近黑图亮度约 +32%，PSNR/SSIM 对参考图变好）。
+- `--near-black-mode` 默认 **replace**；`cap`（档2：限增益+强压色度）实测**无收益**，仅作对照。
+- 新增 `--y-gain`（Y gamma 提亮，高光不削）与 `--target-mean`（把 Y 均值拉到目标），默认关闭。
+- 全量 A/B、seg mAP、图与复现命令见 `docs/亮度与近黑方案实验_γ0.45_vs_cap.md`。
+
 ## 9. 2026-11-27 修订：auto v3（修正“偏绿 / 噪点多”，并修好大图 OOM）
 
 **问题**：用户反馈 493 那张玩偶图（eval15/493.png）用 `--preprocess auto` 后整体偏绿、噪点多；

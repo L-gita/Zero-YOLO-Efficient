@@ -218,12 +218,22 @@ def main():
     ap.add_argument("--guided", type=float, default=0.0, help="增强后亮度引导的色度平滑（推荐 0.5~0.8）")
     ap.add_argument("--limit-dark", type=float, default=0.0,
                     help="近黑区限增益：0=关，0.85=推荐（用中性抬亮替代彩色放大，消除大色块）")
-    ap.add_argument("--dark-gamma", type=float, default=0.55,
-                    help="近黑区中性抬亮的 gamma（越大越暗；0.55=默认，1.0=几乎不提亮）")
+    ap.add_argument("--dark-gamma", type=float, default=0.45,
+                    help="近黑区抬亮的 gamma（越大越暗；0.45=默认，0.55=旧默认，1.0=几乎不提亮）")
+    ap.add_argument("--dark-gain-cap", type=float, default=6.0,
+                    help="近黑区限增益上限（cap 模式；越小越保守，默认 6.0）")
     ap.add_argument("--dark-smooth", type=int, default=8,
                     help="近黑区抬亮前对亮度做大模糊的半径（消除 8bit 台阶造成的硬灰块）")
     ap.add_argument("--near-black-mean", type=float, default=5.0,
                     help="近黑分支的亮度门槛（默认 5.0；仅消融实验用，正式版勿改）")
+    ap.add_argument("--near-black-mode", choices=["replace", "cap"], default="replace",
+                    help="近黑分支处理方式：replace=中性抬亮替换（默认，实测更好）；cap=限增益实验档（保留结构但色噪/彩块更大，仅作对照）")
+    ap.add_argument("--nb-strength", choices=["auto", "fixed"], default="fixed",
+                    help="近黑分支强度：fixed=固定 1.0（默认，配合 replace 最优）；auto=按输入色度噪声自适应（cap 实验档用）")
+    ap.add_argument("--y-gain", type=float, default=1.0,
+                    help="输出亮度增益（Y 通道 gamma 提亮，>1 提亮、高光不削；默认 1.0 不动）")
+    ap.add_argument("--target-mean", type=float, default=0.0,
+                    help="把输出 Y 均值拉到目标值（0~255；默认 0=关闭）")
     ap.add_argument("--auto-strength", type=float, default=-1.0,
                     help="auto 模式强度；-1=自动（A 档：非近黑图不做亮度预处理、仅按色度噪声轻平滑；近黑图强处理），1.0=强制全强度，0=完全等价原版，也可给 0~2")
     ap.add_argument("--chroma-mode", choices=["light", "smooth", "desat", "none"], default="light",
@@ -357,12 +367,24 @@ def main():
                 #   其余暗图：只在"低信号平坦区"平滑色度，不动亮度（保留深色区细节与颜色）
                 if info["mean"] < 5.0:
                     if args.chroma_mode != "none" or v4_mode:
-                        print("    [提示] 近黑图走中性抬亮分支，--chroma-mode / --preprocess v4 在此分支不生效")
-                    # 几乎全黑：走 E9 路线（引导平滑 → 平滑亮度中性抬亮）
-                    u8 = pp.chroma_guided_smooth(u8, luma_guide=u8, radius=2, eps=1e-3, strength=0.5 * s_eff)
-                    u8 = pp.quantize8(pp.limit_dark_gain(
-                        u8, np.asarray(im), l0=3.0, l1=12.0, gamma=args.dark_gamma,
-                        strength=0.80 * s_eff, smooth_radius=args.dark_smooth),)
+                        print("    [提示] 近黑图走近黑分支，--chroma-mode / --preprocess v4 在此分支不生效")
+                    # 近黑分支：强度可按输入色度噪声自适应（MFNR 等干净输入时更温和）
+                    if args.nb_strength == "auto":
+                        _cn_nb = float(pp.estimate_chroma_noise(np.asarray(im)))
+                        _s_nb = float(np.clip(0.35 + 0.9 * _cn_nb, 0.35, 1.0))
+                        print(f"    [近黑] 色度噪声 {_cn_nb:.2f} → 自适应强度 {_s_nb:.2f}（{args.near_black_mode}）")
+                    else:
+                        _s_nb = float(s_eff)
+                    u8 = pp.chroma_guided_smooth(u8, luma_guide=u8, radius=2, eps=1e-3,
+                                                 strength=0.5 * _s_nb)
+                    if args.near_black_mode == "cap":
+                        u8 = pp.quantize8(pp.limit_dark_gain_cap(
+                            u8, np.asarray(im), l0=3.0, l1=12.0, gain_cap=args.dark_gain_cap,
+                            strength=0.80 * _s_nb, smooth_radius=args.dark_smooth),)
+                    else:
+                        u8 = pp.quantize8(pp.limit_dark_gain(
+                            u8, np.asarray(im), l0=3.0, l1=12.0, gamma=args.dark_gamma,
+                            strength=0.80 * _s_nb, smooth_radius=args.dark_smooth),)
                 else:
                     if v4_mode:
                         # v4（A+B）：色度噪声判据 + 引导羽化，只动色度、不动亮度结构
@@ -429,6 +451,20 @@ def main():
             else:
                 _u8 = np.asarray(out if isinstance(out, Image.Image) else out, dtype=np.uint8)
                 out = Image.fromarray(pp.shadow_lift(_u8, lift=_lift))
+        # 亮度微调（默认关闭）：--target-mean 先拉均值，--y-gain 再乘增益（Y gamma，高光不削）
+        if args.target_mean > 0 or abs(args.y_gain - 1.0) > 1e-3:
+            if args.bit16:
+                _u8 = np.clip(np.asarray(out_f, np.float32), 0.0, 1.0)
+                _u8 = (np.clip(_u8, 0, 1) * 255.0 + 0.5).astype(np.uint8)
+            else:
+                _u8 = np.asarray(out if isinstance(out, Image.Image) else out, dtype=np.uint8)
+            if args.target_mean > 0:
+                _u8 = pp.y_gamma_to_mean(_u8, args.target_mean)
+            if abs(args.y_gain - 1.0) > 1e-3:
+                _u8 = pp.y_gamma_from_gain(_u8, args.y_gain)
+            out = Image.fromarray(_u8)
+            if args.bit16:
+                out_f = _u8.astype(np.float32) / 255.0
         base = os.path.splitext(os.path.basename(f))[0]
         save_jpg = args.jpg or os.path.splitext(f)[1].lower() in (".jpg", ".jpeg")
         if args.bit16:

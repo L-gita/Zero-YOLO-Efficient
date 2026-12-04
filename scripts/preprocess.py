@@ -303,6 +303,89 @@ def limit_dark_gain(enh, low, l0=6.0, l1=20.0, gamma=0.40, strength=0.85,
     return np.clip(out, 0.0, 255.0)
 
 
+def limit_dark_gain_cap(enh, low, l0=3.0, l1=12.0, gain_cap=6.0, strength=0.80,
+                        smooth_radius=8):
+    """近黑区"限增益（cap）"：保留模型输出结构，只压过大的放大倍数；
+    近黑区色度强力拉向中性（消除模型放大出来的彩色大斑）。
+
+    enh/low: HxWx3 uint8。strength: 0~1 的"近黑处理权重"（越小越接近模型原样）。
+    返回 float32 HxWx3（0~255）。
+    """
+    enh_f = enh.astype(np.float32)
+    low_f = low.astype(np.float32)
+    y_in = low_f.mean(axis=2) / 255.0
+    ys = _smooth_luma(low, radius=smooth_radius, passes=2)      # 0~1，大模糊抗噪
+    enh_y = enh_f.mean(axis=2) / 255.0
+    denom = np.maximum(ys, 1.0 / 255.0)
+    gain = enh_y / denom
+    gain_c = np.minimum(gain, float(gain_cap))
+    y_target = denom * gain_c
+    ratio = np.where(enh_y > 1e-4, np.clip(y_target / np.maximum(enh_y, 1e-4), 0.0, 4.0), 1.0)
+    capped = enh_f * ratio[..., None]
+
+    # 掩码：y<l0 全处理，l0~l1 过渡，>l1 保留
+    m = np.clip((l1 / 255.0 - y_in) / (max(l1 - l0, 1e-3) / 255.0), 0.0, 1.0)
+    sigma = max(1.0, (l1 - l0) / 4.0)
+    m = cv2.GaussianBlur(m, (0, 0), sigma)
+
+    # 亮度：用 capped 的亮度结构
+    # 色度：近黑区强拉中性（保留 5% 色度），避免彩色斑
+    capped_u8 = np.clip(np.rint(capped), 0, 255).astype(np.uint8)
+    ycc = cv2.cvtColor(capped_u8, cv2.COLOR_RGB2YCrCb).astype(np.float32)
+    k = (1.0 - 0.95 * m)[..., None]
+    ycc[..., 1] = 128.0 + (ycc[..., 1] - 128.0) * k[..., 0]
+    ycc[..., 2] = 128.0 + (ycc[..., 2] - 128.0) * k[..., 0]
+    neutral = cv2.cvtColor(np.clip(ycc, 0, 255).astype(np.uint8), cv2.COLOR_YCrCb2RGB).astype(np.float32)
+
+    w = (float(strength) * m)[..., None]
+    out = w * neutral + (1.0 - w) * enh_f
+    return np.clip(out, 0.0, 255.0)
+
+
+def y_gamma_u8(img_u8, gamma):
+    """只对 Y 通道做 gamma（gamma<1 变亮、>1 变暗），色度不动。
+
+    注意：OpenCV 的 float32 RGB<->YCrCb 用 0~1 与 0.5 偏置，和 uint8 的
+    0~255/128 域不兼容；这里全部在 uint8 域用 LUT 做，避免混域导致整图变亮/变暗。
+    """
+    g = float(gamma)
+    arr = np.ascontiguousarray(np.asarray(img_u8, np.uint8))
+    if abs(g - 1.0) < 1e-3:
+        return arr
+    ycc = cv2.cvtColor(arr, cv2.COLOR_RGB2YCrCb)
+    x = np.arange(256, dtype=np.float32) / 255.0
+    lut = np.clip(np.power(np.clip(x, 0.0, 1.0), g) * 255.0, 0, 255).astype(np.uint8)
+    ycc = ycc.copy()
+    ycc[..., 0] = cv2.LUT(ycc[..., 0], lut)
+    return cv2.cvtColor(ycc, cv2.COLOR_YCrCb2RGB)
+
+
+def y_gamma_from_gain(img_u8, gain):
+    """把"曝光增益"换算成 Y gamma：gain>1 提亮，且高光不会被削（255 仍是 255）。"""
+    gain = float(max(gain, 1e-3))
+    return y_gamma_u8(img_u8, 1.0 / gain)
+
+
+def y_gamma_to_mean(img_u8, target):
+    """二分求 Y gamma，使整图 Y 均值接近 target（软、单调、无裁剪）。"""
+    arr = np.ascontiguousarray(np.asarray(img_u8, np.uint8))
+    y = cv2.cvtColor(arr, cv2.COLOR_RGB2YCrCb)[:, :, 0].astype(np.float32) / 255.0
+    tgt = float(target) / 255.0
+    m0 = float(y.mean())
+    if m0 <= 0 or tgt <= 0:
+        return arr
+    lo, hi = 0.20, 5.0
+    for _ in range(24):
+        mid = 0.5 * (lo + hi)
+        m = float(np.power(y, mid).mean())
+        if m < tgt:
+            hi = mid      # gamma 太大 → 太暗 → 需要更小的 gamma
+        else:
+            lo = mid
+    g = 0.5 * (lo + hi)
+    return y_gamma_u8(arr, g)
+
+
 def quantize8(img_float, dither=0.0, seed=0):
     """float(0~255) → uint8，可选加抖动（抑制 8bit 量化条带）。"""
     x = np.asarray(img_float, np.float32)
