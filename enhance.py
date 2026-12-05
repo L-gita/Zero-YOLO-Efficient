@@ -278,8 +278,9 @@ def main():
                     help="近黑分支的亮度门槛（默认 5.0；仅消融实验用，正式版勿改）")
     ap.add_argument("--near-black-mode", choices=["replace", "cap", "light", "off"], default="replace",
                     help="近黑分支处理：replace=中性抬亮替换（默认）；light=只做色度轻平滑、不抬亮；off=不做后处理（等价模型原样）；cap=限增益实验档")
-    ap.add_argument("--gate-mode", choices=["score", "off"], default="score",
-                    help="分支选择：score=先跑常规流程，再按输出暗区的马赛克评分决定是否改用抗马赛克分支（默认）；off=旧逻辑（输入 mean<5 硬分流）")
+    ap.add_argument("--gate-mode", choices=["off", "score", "mean"], default="off",
+                    help="分支选择：off=默认，保持常规输出（近黑分支冻结，等 RGB-D 深度触发）；"
+                         "score=按输出侧 RGB 马赛克评分触发（消融用）；mean=按输入 mean<5 硬分流（旧逻辑，消融用）")
     ap.add_argument("--gate-sc", type=float, default=2.0,
                     help="gate 阈值：输出暗区残余色度高频噪声（默认 2.0）")
     ap.add_argument("--gate-flat", type=float, default=0.03,
@@ -413,8 +414,8 @@ def main():
                         u8 = _near_black_post(_to_u8(_raw2), im, args, pp)
                         _near_black = True
                         _gate_src = "抗马赛克分支"
-                elif _dec["mode"] == "near_black":
-                    # 旧逻辑（--gate-mode off）：按输入平均亮度硬分流
+                elif args.gate_mode == "mean" and _dec["mode"] == "near_black":
+                    # 旧逻辑（--gate-mode mean，消融用）：按输入平均亮度硬分流
                     _pre2 = pp.auto_preprocess(np.asarray(im), strength=1.0)
                     _raw2, _ = enhance_image(net, Image.fromarray(_pre2["img"]),
                                              args.tile, return_float=args.bit16)
