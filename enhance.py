@@ -236,7 +236,8 @@ def _near_black_post(u8, im, args, pp):
         print(f"    [近黑] light：只做色度轻平滑（强度 {_s_nb:.2f}），不抬亮")
         u8 = pp.chroma_guided_smooth(u8, luma_guide=u8, radius=2, eps=1e-3, strength=0.35 * _s_nb)
         return pp.quantize8(np.asarray(u8, np.float32))
-    print(f"    [近黑] 色度噪声 {_cn_nb:.2f} → 强度 {_s_nb:.2f}（{args.near_black_mode}，γ={args.dark_gamma:g}）")
+    print(f"    [近黑] 色度噪声 {_cn_nb:.2f} → 强度 {_s_nb:.2f}（{args.near_black_mode}，"
+          f"γ={args.dark_gamma:g}，抬亮上限={args.nb_gain_cap:g}×，luma=BT.601 Y'）")
     u8 = pp.chroma_guided_smooth(u8, luma_guide=u8, radius=2, eps=1e-3, strength=0.5 * _s_nb)
     if args.near_black_mode == "cap":
         u8 = pp.quantize8(pp.limit_dark_gain_cap(
@@ -247,7 +248,9 @@ def _near_black_post(u8, im, args, pp):
         u8 = pp.quantize8(pp.limit_dark_gain(
             u8, np.asarray(im), l0=3.0, l1=12.0, gamma=args.dark_gamma,
             strength=0.80 * _s_nb, smooth_radius=args.dark_smooth,
-            black_anchor=args.nb_black_anchor),)
+            black_anchor=args.nb_black_anchor, gain_cap=args.nb_gain_cap),)
+    if args.nb_y_gain and abs(float(args.nb_y_gain) - 1.0) > 1e-6:
+        u8 = pp.y_gamma_from_gain(u8, float(args.nb_y_gain))
     return u8
 
 def main():
@@ -276,6 +279,10 @@ def main():
                     help="近黑区抬亮前对亮度做大模糊的半径（消除 8bit 台阶造成的硬灰块）")
     ap.add_argument("--near-black-mean", type=float, default=5.0,
                     help="近黑分支的亮度门槛（默认 5.0；仅消融实验用，正式版勿改）")
+    ap.add_argument("--nb-y-gain", type=float, default=1.0,
+                    help="近黑分支专用整体提亮增益（只作用于近黑分支；1.0=不提亮，1.2≈+20%%）")
+    ap.add_argument("--nb-gain-cap", type=float, default=8.0,
+                    help="近黑中性抬亮的倍率上限（out/in；0=不限。默认 8，低于模型暗区增益 10~13×）")
     ap.add_argument("--near-black-mode", choices=["replace", "cap", "light", "off"], default="replace",
                     help="近黑分支处理：replace=中性抬亮替换（默认）；light=只做色度轻平滑、不抬亮；off=不做后处理（等价模型原样）；cap=限增益实验档")
     ap.add_argument("--gate-mode", choices=["off", "score", "mean"], default="off",

@@ -272,9 +272,19 @@ def neutral_lift(low_rgb, gamma=0.40, gain=1.0):
     return np.repeat(np.clip(lift, 0, 255)[..., None], 3, axis=2)
 
 
+def _luma601(rgb):
+    """BT.601 luma Y'（0~255 float32）：0.299R + 0.587G + 0.114B。
+
+    与 cv2.COLOR_RGB2YCrCb 的 Y 通道一致（仅差舍入），也与指标口径一致。
+    出处：ITU-R BT.601-7 (2011)；Poynton, Digital Video and HD, 2012。
+    """
+    a = np.asarray(rgb, np.float32)
+    return 0.299 * a[..., 0] + 0.587 * a[..., 1] + 0.114 * a[..., 2]
+
+
 def _smooth_luma(low, radius=8, passes=2):
     """大核多次 box 模糊近似高斯：专门用来把近黑区的 8bit 台阶/8x8 块抹成连续梯度。"""
-    y = low.astype(np.float32).mean(axis=2) / 255.0
+    y = _luma601(low) / 255.0
     k = int(radius) * 2 + 1
     for _ in range(max(1, passes)):
         y = cv2.blur(y, (k, k))
@@ -282,7 +292,8 @@ def _smooth_luma(low, radius=8, passes=2):
 
 
 def limit_dark_gain(enh, low, l0=6.0, l1=20.0, gamma=0.40, strength=0.85,
-                    smooth_radius=8, dither=0.6, seed=0, black_anchor=0.0):
+                    smooth_radius=8, dither=0.6, seed=0, black_anchor=0.0,
+                    gain_cap=8.0):
     """近黑区限增益（v2）：近黑区不再直接用模型输出（会有彩色大斑），
     改用"平滑后亮度 + 中性 gamma 抬亮"；关键是先把亮度大模糊，否则
     输入只剩几档灰度 → 输出就是几大块硬边灰块（这正是 v1 的问题）。
@@ -290,8 +301,7 @@ def limit_dark_gain(enh, low, l0=6.0, l1=20.0, gamma=0.40, strength=0.85,
     enh/low: HxWx3 uint8。返回 float32 HxWx3（0~255，未加抖动，抖动在 8bit 量化时加）。
     """
     enh_f = enh.astype(np.float32)
-    low_f = low.astype(np.float32)
-    y = low_f.mean(axis=2) / 255.0
+    y = _luma601(low) / 255.0
     ys = _smooth_luma(low, radius=smooth_radius, passes=2)   # 连续化
     _x = np.clip(ys, 0.0, 1.0)
     if black_anchor and black_anchor > 0:
@@ -302,6 +312,10 @@ def limit_dark_gain(enh, low, l0=6.0, l1=20.0, gamma=0.40, strength=0.85,
         lifted = np.clip((np.power(_x, float(gamma)) - _tg) / max(1.0 - _tg, 1e-6), 0.0, 1.0) * 255.0
     else:
         lifted = (np.power(_x, float(gamma)) * 255.0)
+    if gain_cap and float(gain_cap) > 0:
+        # 抬亮倍率上限：最暗处 (x 小时) gamma 曲线的 out/in 会超过模型增益（γ0.45 在 x=1 约 21×），
+        # 用 gain_cap·x 截断，保证“我们比模型更保守”，同时压掉灰底与最暗处的台阶间距。
+        lifted = np.minimum(lifted, float(gain_cap) * _x * 255.0)
     lifted = lifted[..., None]
     neutral = np.repeat(lifted, 3, axis=2)
     # 羽化掩码：y < l0 全中性，l0~l1 过渡，>l1 用模型
@@ -321,10 +335,9 @@ def limit_dark_gain_cap(enh, low, l0=3.0, l1=12.0, gain_cap=6.0, strength=0.80,
     返回 float32 HxWx3（0~255）。
     """
     enh_f = enh.astype(np.float32)
-    low_f = low.astype(np.float32)
-    y_in = low_f.mean(axis=2) / 255.0
+    y_in = _luma601(low) / 255.0
     ys = _smooth_luma(low, radius=smooth_radius, passes=2)      # 0~1，大模糊抗噪
-    enh_y = enh_f.mean(axis=2) / 255.0
+    enh_y = _luma601(enh_f) / 255.0
     denom = np.maximum(ys, 1.0 / 255.0)
     gain = enh_y / denom
     gain_c = np.minimum(gain, float(gain_cap))
