@@ -237,7 +237,7 @@ def _near_black_post(u8, im, args, pp):
         u8 = pp.chroma_guided_smooth(u8, luma_guide=u8, radius=2, eps=1e-3, strength=0.35 * _s_nb)
         return pp.quantize8(np.asarray(u8, np.float32))
     print(f"    [近黑] 色度噪声 {_cn_nb:.2f} → 强度 {_s_nb:.2f}（{args.near_black_mode}，"
-          f"γ={args.dark_gamma:g}，抬亮上限={args.nb_gain_cap:g}×，luma=BT.601 Y'）")
+          f"γ={args.dark_gamma:g}，抬亮上限={args.nb_gain_cap:g}×，近黑提亮={args.nb_y_gain:g}，luma=BT.601 Y'）")
     u8 = pp.chroma_guided_smooth(u8, luma_guide=u8, radius=2, eps=1e-3, strength=0.5 * _s_nb)
     if args.near_black_mode == "cap":
         u8 = pp.quantize8(pp.limit_dark_gain_cap(
@@ -279,8 +279,8 @@ def main():
                     help="近黑区抬亮前对亮度做大模糊的半径（消除 8bit 台阶造成的硬灰块）")
     ap.add_argument("--near-black-mean", type=float, default=5.0,
                     help="近黑分支的亮度门槛（默认 5.0；仅消融实验用，正式版勿改）")
-    ap.add_argument("--nb-y-gain", type=float, default=1.0,
-                    help="近黑分支专用整体提亮增益（只作用于近黑分支；1.0=不提亮，1.2≈+20%%）")
+    ap.add_argument("--nb-y-gain", type=float, default=1.2,
+                    help="近黑分支专用整体提亮增益（只作用于近黑分支；默认 1.2≈+20%%，1.0=不提亮）")
     ap.add_argument("--nb-gain-cap", type=float, default=8.0,
                     help="近黑中性抬亮的倍率上限（out/in；0=不限。默认 8，低于模型暗区增益 10~13×）")
     ap.add_argument("--near-black-mode", choices=["replace", "cap", "light", "off"], default="replace",
