@@ -593,3 +593,108 @@ def chroma_patch_stats(u8, amp_thr=10.0, flat_std=3.0, win=5, min_frac=1e-3):
     return {"max_patch_pct": max_pct, "total_patch_pct": tot_pct,
             "n_patches": len(keep), "mean_patch_amp": float(np.mean(amps)) if amps else 0.0}
 
+
+
+# ---------------------------------------------------------------------------
+# CIEDE2000（Sharma et al. 2005 实现说明；CIE 142-2001）与感知色差口径的色噪
+# ---------------------------------------------------------------------------
+def srgb_to_lab(u8):
+    """sRGB(uint8) → CIELAB（D65，标准公式）。"""
+    x = np.asarray(u8, dtype=np.float32) / 255.0
+    x = np.where(x <= 0.04045, x / 12.92, ((x + 0.055) / 1.055) ** 2.4)
+    m = np.array([[0.4124564, 0.3575761, 0.1804375],
+                  [0.2126729, 0.7151522, 0.0721750],
+                  [0.0193339, 0.1191920, 0.9503041]], dtype=np.float32)
+    xyz = x.reshape(-1, 3) @ m.T
+    xyz = xyz.reshape(x.shape)
+    white = np.array([0.95047, 1.00000, 1.08883], dtype=np.float32)
+    t = xyz / white
+    d = 6.0 / 29.0
+    f = np.where(t > d ** 3, np.cbrt(np.maximum(t, 0)), t / (3 * d * d) + 4.0 / 29.0)
+    return np.stack([116.0 * f[..., 1] - 16.0,
+                     500.0 * (f[..., 0] - f[..., 1]),
+                     200.0 * (f[..., 1] - f[..., 2])], axis=-1).astype(np.float32)
+
+
+def ciede2000(lab1, lab2):
+    """向量化 CIEDE2000（kL=kC=kH=1）。实现依据：Sharma, Wu & Dalal 2005 的实现说明。"""
+    L1, a1, b1 = [np.asarray(v, dtype=np.float64) for v in np.moveaxis(np.asarray(lab1, dtype=np.float64), -1, 0)]
+    L2, a2, b2 = [np.asarray(v, dtype=np.float64) for v in np.moveaxis(np.asarray(lab2, dtype=np.float64), -1, 0)]
+    C1 = np.hypot(a1, b1)
+    C2 = np.hypot(a2, b2)
+    Cbar7 = ((C1 + C2) / 2.0) ** 7
+    G = 0.5 * (1.0 - np.sqrt(Cbar7 / (Cbar7 + 25.0 ** 7)))
+    a1p = (1.0 + G) * a1
+    a2p = (1.0 + G) * a2
+    C1p = np.hypot(a1p, b1)
+    C2p = np.hypot(a2p, b2)
+    h1p = np.degrees(np.arctan2(b1, a1p)) % 360.0
+    h2p = np.degrees(np.arctan2(b2, a2p)) % 360.0
+    dLp = L2 - L1
+    dCp = C2p - C1p
+    dhp = h2p - h1p
+    dhp = np.where(dhp > 180.0, dhp - 360.0, dhp)
+    dhp = np.where(dhp < -180.0, dhp + 360.0, dhp)
+    dhp = np.where((C1p * C2p) == 0.0, 0.0, dhp)
+    dHp = 2.0 * np.sqrt(C1p * C2p) * np.sin(np.radians(dhp) / 2.0)
+    Lbp = (L1 + L2) / 2.0
+    Cbp = (C1p + C2p) / 2.0
+    hsum = h1p + h2p
+    hbp = np.where(np.abs(h1p - h2p) <= 180.0, hsum / 2.0,
+                   np.where(hsum < 360.0, (hsum + 360.0) / 2.0, (hsum - 360.0) / 2.0))
+    hbp = np.where((C1p * C2p) == 0.0, hsum, hbp)
+    T = (1.0 - 0.17 * np.cos(np.radians(hbp - 30.0)) + 0.24 * np.cos(np.radians(2.0 * hbp))
+         + 0.32 * np.cos(np.radians(3.0 * hbp + 6.0)) - 0.20 * np.cos(np.radians(4.0 * hbp - 63.0)))
+    dtheta = 30.0 * np.exp(-(((hbp - 275.0) / 25.0) ** 2))
+    Cbp7 = Cbp ** 7
+    RC = 2.0 * np.sqrt(Cbp7 / (Cbp7 + 25.0 ** 7))
+    SL = 1.0 + (0.015 * (Lbp - 50.0) ** 2) / np.sqrt(20.0 + (Lbp - 50.0) ** 2)
+    SC = 1.0 + 0.045 * Cbp
+    SH = 1.0 + 0.015 * Cbp * T
+    RT = -np.sin(np.radians(2.0 * dtheta)) * RC
+    return np.sqrt((dLp / SL) ** 2 + (dCp / SC) ** 2 + (dHp / SH) ** 2
+                   + RT * (dCp / SC) * (dHp / SH))
+
+
+def chroma_noise_deltaE(u8, sigma=1.5, flat_thr=20.0, flat_win=5):
+    """感知口径色度噪声：平坦区里「像素与其高频残差」的 CIEDE2000 局部色差波动（std）。
+
+    定义（本文）：Lab 三分量各自减 GaussianBlur(σ) 后，逐像素计算
+    ΔE00(pixel, blurred)（= 该像素的“感知色差偏离量”），只在亮度平坦区
+    （flat_win×flat_win 内 Y 极差 ≤ flat_thr）取标准差。
+    单位：ΔE00（无量纲，1.0 ≈ 刚可察觉差异 JND 量级）。
+    """
+    u8 = np.asarray(u8, dtype=np.uint8)
+    lab = srgb_to_lab(u8)
+    blur = np.stack([cv2.GaussianBlur(lab[..., i], (0, 0), sigma) for i in range(3)], axis=-1)
+    de = ciede2000(lab, blur)
+    y = cv2.cvtColor(u8, cv2.COLOR_RGB2GRAY).astype(np.float32)
+    k = np.ones((flat_win, flat_win), np.uint8)
+    rng = cv2.dilate(y, k) - cv2.erode(y, k)
+    mask = rng <= flat_thr
+    if mask.sum() < 100:
+        mask = np.ones_like(mask, bool)
+    return float(np.std(de[mask]))
+
+
+def self_test_ciede2000(path=None):
+    """用 Sharma 官方 34 组测试数据校验实现。返回 (n, max_abs_err)。"""
+    import os as _os
+    if path is None:
+        path = _os.path.join(_os.path.dirname(_os.path.dirname(_os.path.abspath(__file__))),
+                             "docs", "参考文献", "Sharma2005_CIEDE2000_testdata.txt")
+    rows = []
+    with open(path, encoding="utf-8", errors="ignore") as f:
+        for line in f:
+            parts = line.replace(";", " ").split()
+            if len(parts) < 7:
+                continue
+            try:
+                vals = [float(v) for v in parts[:7]]
+            except ValueError:
+                continue
+            rows.append(vals)
+    data = np.array(rows, dtype=np.float64)
+    got = ciede2000(data[:, 0:3], data[:, 3:6])
+    err = float(np.max(np.abs(got - data[:, 6])))
+    return len(data), err
