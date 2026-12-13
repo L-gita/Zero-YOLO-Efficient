@@ -2,6 +2,33 @@
 
 本目录是 Li-Chongyi/Zero-DCE 官方代码在本机跑通的完整工作区。
 
+## 0. 从零部署（换电脑 / 重装系统 用这一节）
+
+**这份仓库自带全部能跑的东西**：代码（`enhance.py` + `scripts/` + `Zero-DCE/Zero-DCE_code/model.py`）、
+4 个推理权重（`weights/`）、3 个双击入口、官方测试图（LIME 10 张 + DICM 64 张）。数据集不在仓库里（体积原因）。
+
+前提：Windows 10/11，装好 **Python 3.11**（安装时勾选 *Add python.exe to PATH*）。
+
+```bat
+git clone https://github.com/L-gita/Zero-YOLO-Efficient.git repro
+cd repro
+python -m pip install -r requirements.txt
+python scripts\verify_install.py
+```
+
+最后一步会依次打印版本 / CUDA / 权重、并用自带的 LIME 图跑三条入口；看到 **“部署自检通过”** 就说明系统可用。
+
+日常使用：
+- 双击 `3_去马赛克最终版.bat`（弹选图框，可多选；也可把图片/文件夹拖到 bat 上）→ 输出在 `去马赛克最终版结果\`
+- 命令行：`python enhance.py 图片或文件夹 -o 输出目录 -m sice --preprocess auto`
+- 其它入口：`1_Zero原版.bat`（原版曲线）、`2_边缘增强版.bat`（边缘损失权重）
+- 可选工具：`指标计算器.bat`（对任意图片算亮度/色噪/伪边缘等指标，见 `docs\指标计算器使用说明.md`）
+
+说明：
+- 没有 NVIDIA 显卡也能跑：自动走 CPU，慢 5~10 倍；有 N 卡时 `pip install torch==2.5.1` 默认就是 CUDA 12.4 构建。
+- `enhance.py` 会自动到 `weights/` 找权重（训练目录缺失时回退），不需要手动指定路径。
+- 大图（>6MP）自动分块，8GB 显存即可处理 12MP；`--bit16` 可输出 16-bit PNG。
+
 ## 1. 目录结构
 
 ```
