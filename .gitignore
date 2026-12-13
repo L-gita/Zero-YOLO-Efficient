@@ -100,3 +100,14 @@ docs/参考文献/
 docs/branch_demo/
 docs/single_vs_stack/
 demo_metrics/nb_unify/
+
+# ===== 2026-12-13 仓库清理：已否决/失败增强实验的实操结果移出仓库（本地归档 _archive/artifacts_20261213/）=====
+demo_phone/frames/
+demo_phone/user_dark_q*/
+demo_phone/preview/
+demo_denoise_try/
+demo_official/
+demo_A/
+demo_mosaic/
+demo_final_vs_base/
+demo_audit/
