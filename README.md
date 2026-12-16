@@ -758,6 +758,14 @@ b_clean_metrics.{csv,md}`。
 - 文档：`docs/近黑分支_亮度口径与抬亮上限.md`；对比图 `docs/fig_nb_luma_gaincap.png`；复现 `scripts/exp_nb_unify.py`。
 - **定稿（2026-12-13）**：近黑分支参数保留「BT.601 Y′ + 抬亮上限 8× + ×1.2」不变，分支默认关闭；新默认 seg 复测 mask50-95 0.5239（旧 0.5052，常规 0.6570）。
 
+### 8.34 统一近黑支线：消融实验（2026-12-16）
+
+因导师要求"不要分段、尽量统一到一条支线"，对近黑支线的每个步骤做了 15 变体 × 4 数据集（eval15、darkset、xdark、手机 case2×3 输入）+ 分割 mAP 的消融：
+- `scripts/exp_unified_ablation.py` + `scripts/exp_unified_seg.py` + `scripts/ablate_report.py` + `scripts/fig_ablation_seg.py`
+- 结果产物：`demo_metrics\_unified_ablation\`（`ablation_merged.csv` / `ablation_report.md` / 图；894 MB，gitignored，可按命令重建）
+- 文档：`docs/统一近黑支线_消融实验_20261216.md`
+- 结论：**色度类（平坦区色度双边 + 引导滤波色度平滑）是纯收益可统一保留**；**删 lumaNLM / prelift / deblock / ygain**；`ldg`（整图替换）与 `cap` 双刃，不直接统一进默认；候选统一方案 = `DCE + 色度双边 + 引导平滑`（不动亮度、无门控），局部近黑保护留作下一步实验。
+
 ## 9. 2026-11-27 修订：auto v3（修正“偏绿 / 噪点多”，并修好大图 OOM）
 
 **问题**：用户反馈 493 那张玩偶图（eval15/493.png）用 `--preprocess auto` 后整体偏绿、噪点多；
