@@ -775,6 +775,15 @@ b_clean_metrics.{csv,md}`。
 - 文档：`docs\分区门控_近黑限增益实验_20261218.md`；图：`docs\fig_tile_gate_{coverage,metrics_normal,metrics_nearblack,seg}.png`；脚本：`scripts\exp_tile_gate.py`、`exp_tile_gate_seg.py`、`exp_tile_gate_sens_seg.py`、`fig_tile_gate.py`。
 - 默认不变：`--gate-mode off`（常规支线），近黑限增益仍冻结。
 
+
+### 8.36 Y 阈值下移实验（2026-12-18）
+
+- 问题：分区门控下把"暗"的界定从 Y<12 降到 Y<8 / Y<5，能否进一步减少对常规图的影响。方法：tile8（64 块），A=块内 Y<阈值占比≥80%、B=暗区平均增益>8×；ldg 的 l0/l1 随阈值同调（3/12 → 2/8 → 2/5）。
+- 覆盖率：eval15 25%→16%（Y8）→9%（Y5）；darkset 17%→13%→11%；xdark 99%→85%→38%；case2 89%→85%→75%。
+- 效果：常规图伤害进一步减半（eval15 细节 −7.3%、SSIM +1.1%、色噪 −9.2%，Y8 相对 reg）；近黑收益几乎保留（xdark 彩块 15.5%→7.0%、分割 mask50-95 .0587→.0828，+41%）。Y5 太保守：xdark 分割 .0471（低于 base）。
+- 推荐：统一近黑支线参数取 **tile8 + gain>8 + Y<8（l0=2,l1=8）**。
+- 文档：`docs\Y阈值下移实验_20261218.md`；实图：`docs\fig_y_thr_showcase.png`（126_3_ + 两轮手机图 单帧/多帧）；脚本：`scripts\exp_tile_y_thr.py`、`exp_tile_y_thr_seg.py`、`fig_y_thr_showcase.py`。
+
 ## 9. 2026-11-27 修订：auto v3（修正“偏绿 / 噪点多”，并修好大图 OOM）
 
 **问题**：用户反馈 493 那张玩偶图（eval15/493.png）用 `--preprocess auto` 后整体偏绿、噪点多；
