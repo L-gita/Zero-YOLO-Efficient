@@ -785,15 +785,32 @@ b_clean_metrics.{csv,md}`。
 - 文档：`docs\Y阈值下移实验_20261218.md`；实图：`docs\fig_y_thr_showcase.png`（126_3_ + 两轮手机图 单帧/多帧）；脚本：`scripts\exp_tile_y_thr.py`、`exp_tile_y_thr_seg.py`、`fig_y_thr_showcase.py`。
 
 
-### 8.37 默认切换：统一近黑门控 Y<8（2026-12-18）
+### 8.37 默认切换：统一近黑门控 Y<8（2026-12-18，03:00 版）
 
 - 默认（`--preprocess auto`，即 `3_去马赛克最终版.bat`）= **统一近黑门控**：整图先跑常规输出（DCE-Net 原样 → 平坦区色度去噪+幅度还原，**不动亮度**），再对满足「块内 Y<8 占比 ≥ 80% 且 暗区平均增益 > 8×」的 8×8 块（块掩码高斯羽化）混合"近黑限增益(ldg)"结果：
   ldg = 中性抬亮（gamma 0.45，Y<2 完全替换、2~8 线性羽化、>8 不动）+ 增益上限 8×（BT.601 Y′），strength 0.80，smooth_radius 8。
 - 参数：`--tile-gate-grid 8 --tile-dark-thr 8.0 --tile-dark-frac 0.80 --tile-gain-thr 8.0 --tile-l0 2.0 --tile-l1 8.0 --tile-strength 0.80`；`--gate-mode off` 可退回"仅色度去噪"旧默认；`--gate-mode mean/score` 为旧消融逻辑。
+- **2026-12-18 03:44 起，近黑区色度改为 `fuse`（fuse2_50）= 详见 §8.38。**
 - 一致性验证：在 126_3_、case2 single/MF4/MF8 上与 `demo_metrics/_tile_y_thr/visual/*__y8.png` 逐像素差 0（产品 = 实验）。
 - 其它入口不变：`1_Zero原版.bat`（-m sice，纯原版）、`2_边缘增强版.bat`（-m edge，不加任何预处理）。
 - 日志亮度改为 BT.601 Y′（与指标口径一致）：`亮度Y 3.5 → 19.1`。
-- 已知问题（待方案）：near-black 图饱和下降明显（xdark 92→53、case2 201→117、126 124→68、eval15 106→88），观感偏灰 → 见 `docs\Y阈值下移实验_20261218.md` 与后续"偏灰"专项实验。
+- 已知问题（**已处理**，见 §8.38）：near-black 图饱和下降明显（xdark 92→53、case2 201→117、126 124→68、eval15 106→88），观感偏灰 → 03:44 起近黑区色度默认改为 `fuse2_50`；旧行为用 `--tile-chroma-mode neutral` 复现。
+
+
+### 8.38 默认档定稿：fuse2_50（近黑区色度 A/B 融合）—— 2026-12-18 03:44
+
+- 背景：统一门控 Y<8 使近黑图明显"偏灰"（xdark 饱和 92→53、case2 201→117、126 124→68）；A/B 保色实验（`docs\A-B保色实验_20261218.md`、`docs\A-B融合与126图实验_20261218.md`）给出两条路：A=保色上限（色度幅度上限，来自干净输入）、B=混合比例（保留模型输出的色度比例）；融合 `fuse` = 两者同时启用（w 为权重，w=0.5 为等权）。
+- **定稿（用户选定）**：`fuse`，`cap=2.0`、`k=0.50`、`w=0.5`（即 `fuse2_50`）。
+  - 默认参数（`enhance.py`）：`--tile-chroma-mode fuse --tile-chroma-cap 2.0 --tile-chroma-k 0.50 --tile-chroma-w 0.5`；
+  - 融合公式（近黑区、逐像素）：`g = clip(lifted/(x·255), 0, 12)`；`amp_A = clip(g, 0, cap)`；`amp_B = k`；`amp = w·amp_A + (1−w)·amp_B`；`C_out = 128 + amp·(C_in_inp − 128)`（输入域，产生自动落在 c0/b0 之间）；
+  - `--tile-chroma-mode neutral` 退回 03:00 版的"中性化"（旧默认）；`keep`/`blend`/`fuse` 供消融。
+- 在 126_3_ 上与实验脚本 `_ab_fuse/visual/126_3_/fuse2_50.png` 逐像素一致（`max_abs_diff=0`）；`--gate-mode off` 仍是纯色度去噪（无门控）。
+- 实验读数（`demo_metrics/_ab_fuse/`、`_ab_chroma/`）：
+  - case2（手机近黑）：S 原版 201→reg 219→y8 117→**fuse2_50 133**；色噪 reg 1.33→1.89；彩块 56.0→8.0（fuse2_50 9.0）；分割 mask50-95：base/reg .5136/.5199 → y8 .4577 → **fuse2_50 .4891**（单帧）；mf4 .6374/.6623 → .5985（fuse2_50）vs y8 .5985；mf8 .6570/.6570 → .6234（fuse2_50）vs y8 .5783；
+  - xdark：色噪 base 1.81 → y8 0.82 → fuse2_50 ~0.85；彩块 15.5→2.8→~3.0；
+  - eval15/darkset：近黑像素占比小，融合档只在块内生效，与 y8 基本同量级。
+- 结论口径：融合档在"不灰（S 约 117→133）"与"近黑去马赛克"间折中；标准指标（PSNR/SSIM/LPIPS/NIQE/PI 等）在 A/B/融合之间不敏感，选档以 S/色噪/彩块 + 目视 + seg mAP 为准。
+- 文档：`docs\A-B融合与126图实验_20261218.md`、`docs\A-B保色实验_20261218.md`；脚本：`scripts\exp_ab_fuse.py`、`exp_ab_fuse_seg.py`、`exp_default_fuse2_50_eval.py`；图：`docs\fig_ab_fuse_126.png`、`docs\fig_ab_chroma_case2.png`。
 
 ## 9. 2026-11-27 修订：auto v3（修正“偏绿 / 噪点多”，并修好大图 OOM）
 

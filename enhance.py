@@ -295,6 +295,12 @@ def main():
     ap.add_argument("--tile-l0", type=float, default=2.0, help="ldg 完全替换的亮度上界 l0（默认 2.0，配 Y<8）")
     ap.add_argument("--tile-l1", type=float, default=8.0, help="ldg 羽化到不动的亮度上界 l1（默认 8.0，配 Y<8）")
     ap.add_argument("--tile-strength", type=float, default=0.80, help="ldg 混合强度（默认 0.80）")
+    ap.add_argument("--tile-chroma-mode", choices=["neutral", "keep", "blend", "fuse"], default="fuse",
+                    help="近黑门控区的色度处理：fuse=保色+混合融合（默认，等价 fuse2_50：cap=2、k=0.50、w=0.5）；"
+                         "neutral=置中性（偏灰，旧默认）；keep=保输入色度；blend=按比例保留常规输出色度")
+    ap.add_argument("--tile-chroma-cap", type=float, default=2.0, help="keep/fuse 的输入色度放大上限（默认 2.0）")
+    ap.add_argument("--tile-chroma-k", type=float, default=0.50, help="blend/fuse 的常规输出色度比例 k（默认 0.50）")
+    ap.add_argument("--tile-chroma-w", type=float, default=0.5, help="fuse 的权重：保色（输入色度）占比 w（默认 0.5）")
     ap.add_argument("--gate-sc", type=float, default=2.0,
                     help="gate 阈值：输出暗区残余色度高频噪声（默认 2.0）")
     ap.add_argument("--gate-flat", type=float, default=0.03,
@@ -424,12 +430,15 @@ def main():
                         gain_thr=args.tile_gain_thr, feather=0.25)
                     print(f"    [统一门控] Y<{args.tile_dark_thr:g} 增益>{args.tile_gain_thr:g}×："
                           f"选中 {_wi['n_tiles_selected']}/{_wi['n_tiles_total']} 块"
-                          f"（{_wi['sel_area_ratio'] * 100:4.1f}% 面积）")
+                          f"（{_wi['sel_area_ratio'] * 100:4.1f}% 面积）| 近黑区色度={args.tile_chroma_mode}"
+                          f"（cap={args.tile_chroma_cap:g}, k={args.tile_chroma_k:g}, w={args.tile_chroma_w:g}）")
                     if _wi["n_tiles_selected"] > 0:
                         _ldg = pp.quantize8(pp.limit_dark_gain(
                             u8, np.asarray(im), l0=args.tile_l0, l1=args.tile_l1,
                             gamma=args.dark_gamma, strength=args.tile_strength,
-                            smooth_radius=args.dark_smooth, gain_cap=args.nb_gain_cap))
+                            smooth_radius=args.dark_smooth, gain_cap=args.nb_gain_cap,
+                            chroma_mode=args.tile_chroma_mode, chroma_cap=args.tile_chroma_cap,
+                            chroma_k=args.tile_chroma_k, chroma_w=args.tile_chroma_w))
                         _blend = (_w[..., None] * _ldg.astype(np.float32)
                                   + (1.0 - _w[..., None]) * u8.astype(np.float32))
                         u8 = pp.quantize8(_blend)
