@@ -294,7 +294,7 @@ def _smooth_luma(low, radius=8, passes=2):
 def limit_dark_gain(enh, low, l0=6.0, l1=20.0, gamma=0.40, strength=0.85,
                     smooth_radius=8, dither=0.6, seed=0, black_anchor=0.0,
                     gain_cap=8.0,
-                    chroma_mode="neutral", chroma_cap=0.0, chroma_k=0.0):
+                    chroma_mode="neutral", chroma_cap=0.0, chroma_k=0.0, chroma_w=0.5):
     """近黑区限增益（v2）：近黑区不再直接用模型输出（会有彩色大斑），
     改用"平滑后亮度 + 中性 gamma 抬亮"；关键是先把亮度大模糊，否则
     输入只剩几档灰度 → 输出就是几大块硬边灰块（这正是 v1 的问题）。
@@ -304,6 +304,7 @@ def limit_dark_gain(enh, low, l0=6.0, l1=20.0, gamma=0.40, strength=0.85,
       keep    : 保输入色度，幅度上限 chroma_cap（0=用 luma 增益 g；1=原幅度；
                 C_out = 128 + min(chroma_cap, g) * (C_in - 128)，色度源为输入 low）
       blend   : 保留 reg 输出色度的比例 k（C_out = 128 + k * (C_reg - 128)，色度源为 enh）
+      fuse    : A+B 融合（C_out = 128 + w*min(g,cap)*(C_in-128) + (1-w)*k*(C_reg-128)）
     enh/low: HxWx3 uint8。返回 float32 HxWx3（0~255，未加抖动，抖动在 8bit 量化时加）。
     """
     enh_f = enh.astype(np.float32)
@@ -326,32 +327,45 @@ def limit_dark_gain(enh, low, l0=6.0, l1=20.0, gamma=0.40, strength=0.85,
         neutral = np.repeat(lifted[..., None], 3, axis=2)
     else:
         # 色度源（BT.601，与 _luma601 同口径）：keep=输入 low；blend=照 enh（reg 输出）
-        src = (low.astype(np.float32) if chroma_mode == "keep" else enh_f)
-        _r, _g, _b = src[..., 0], src[..., 1], src[..., 2]
-        _cb = 128.0 - 0.168736 * _r - 0.331264 * _g + 0.5 * _b
-        _cr = 128.0 + 0.5 * _r - 0.418688 * _g - 0.081312 * _b
-        if chroma_mode == "keep":
-            # 色度幅度随亮度增益 g 放大，但上限 = chroma_cap（0 表示不额外设上限，即用 g）
+        low_f = low.astype(np.float32)
+        r_l, g_l, b_l = low_f[..., 0], low_f[..., 1], low_f[..., 2]
+        cb_in = 128.0 - 0.168736 * r_l - 0.331264 * g_l + 0.5 * b_l
+        cr_in = 128.0 + 0.5 * r_l - 0.418688 * g_l - 0.081312 * b_l
+        r_e, g_e, b_e = enh_f[..., 0], enh_f[..., 1], enh_f[..., 2]
+        cb_reg = 128.0 - 0.168736 * r_e - 0.331264 * g_e + 0.5 * b_e
+        cr_reg = 128.0 + 0.5 * r_e - 0.418688 * g_e - 0.081312 * b_e
+        if chroma_mode == "fuse":
+            # 融合：色度 = 128 + w·min(g,cap)·(C_in − 128) + (1−w)·k·(C_reg − 128)
+            wgt = float(np.clip(0.5 if chroma_w is None else chroma_w, 0.0, 1.0))
             g = np.clip(lifted / np.maximum(_x * 255.0, 1e-3), 0.0, 12.0)
             if chroma_cap and float(chroma_cap) > 0:
                 g = np.minimum(g, float(chroma_cap))
-            amp = g
-        elif chroma_mode == "blend":
-            amp = np.full(lifted.shape, float(chroma_k), np.float32)
-        elif chroma_mode == "mix":
-            # keep 的色度 + 向中性收缩比例 chroma_k：C = 128 + k*min(cap,g)*(C_in-128)
-            g = np.clip(lifted / np.maximum(_x * 255.0, 1e-3), 0.0, 12.0)
-            if chroma_cap and float(chroma_cap) > 0:
-                g = np.minimum(g, float(chroma_cap))
-            amp = g * float(chroma_k)
+            cb = 128.0 + wgt * g * (cb_in - 128.0) + (1.0 - wgt) * float(chroma_k) * (cb_reg - 128.0)
+            cr = 128.0 + wgt * g * (cr_in - 128.0) + (1.0 - wgt) * float(chroma_k) * (cr_reg - 128.0)
         else:
-            raise ValueError("chroma_mode 未知: " + str(chroma_mode))
-        _cb = 128.0 + amp * (_cb - 128.0)
-        _cr = 128.0 + amp * (_cr - 128.0)
+            _cb = cb_in if chroma_mode == "keep" else cb_reg
+            _cr = cr_in if chroma_mode == "keep" else cr_reg
+            if chroma_mode == "keep":
+                g = np.clip(lifted / np.maximum(_x * 255.0, 1e-3), 0.0, 12.0)
+                if chroma_cap and float(chroma_cap) > 0:
+                    g = np.minimum(g, float(chroma_cap))
+                amp = g
+            elif chroma_mode == "blend":
+                amp = np.full(lifted.shape, float(chroma_k), np.float32)
+            elif chroma_mode == "mix":
+                # keep 的色度 + 向中性收缩比例 chroma_k：C = 128 + k*min(cap,g)*(C_in-128)
+                g = np.clip(lifted / np.maximum(_x * 255.0, 1e-3), 0.0, 12.0)
+                if chroma_cap and float(chroma_cap) > 0:
+                    g = np.minimum(g, float(chroma_cap))
+                amp = g * float(chroma_k)
+            else:
+                raise ValueError("chroma_mode 未知: " + str(chroma_mode))
+            cb = 128.0 + amp * (_cb - 128.0)
+            cr = 128.0 + amp * (_cr - 128.0)
         _l = lifted  # 0~255
-        _R = _l + 1.402 * (_cr - 128.0)
-        _G = _l - 0.344136 * (_cb - 128.0) - 0.714136 * (_cr - 128.0)
-        _B = _l + 1.772 * (_cb - 128.0)
+        _R = _l + 1.402 * (cr - 128.0)
+        _G = _l - 0.344136 * (cb - 128.0) - 0.714136 * (cr - 128.0)
+        _B = _l + 1.772 * (cb - 128.0)
         neutral = np.clip(np.stack([_R, _G, _B], axis=2), 0.0, 255.0)
     # 羽化掩码：y < l0 全中性，l0~l1 过渡，>l1 用模型
     m = np.clip((l1 / 255.0 - y) / (max(l1 - l0, 1e-3) / 255.0), 0.0, 1.0) * float(strength)
