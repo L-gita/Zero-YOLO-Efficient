@@ -784,6 +784,17 @@ b_clean_metrics.{csv,md}`。
 - 推荐：统一近黑支线参数取 **tile8 + gain>8 + Y<8（l0=2,l1=8）**。
 - 文档：`docs\Y阈值下移实验_20261218.md`；实图：`docs\fig_y_thr_showcase.png`（126_3_ + 两轮手机图 单帧/多帧）；脚本：`scripts\exp_tile_y_thr.py`、`exp_tile_y_thr_seg.py`、`fig_y_thr_showcase.py`。
 
+
+### 8.37 默认切换：统一近黑门控 Y<8（2026-12-18）
+
+- 默认（`--preprocess auto`，即 `3_去马赛克最终版.bat`）= **统一近黑门控**：整图先跑常规输出（DCE-Net 原样 → 平坦区色度去噪+幅度还原，**不动亮度**），再对满足「块内 Y<8 占比 ≥ 80% 且 暗区平均增益 > 8×」的 8×8 块（块掩码高斯羽化）混合"近黑限增益(ldg)"结果：
+  ldg = 中性抬亮（gamma 0.45，Y<2 完全替换、2~8 线性羽化、>8 不动）+ 增益上限 8×（BT.601 Y′），strength 0.80，smooth_radius 8。
+- 参数：`--tile-gate-grid 8 --tile-dark-thr 8.0 --tile-dark-frac 0.80 --tile-gain-thr 8.0 --tile-l0 2.0 --tile-l1 8.0 --tile-strength 0.80`；`--gate-mode off` 可退回"仅色度去噪"旧默认；`--gate-mode mean/score` 为旧消融逻辑。
+- 一致性验证：在 126_3_、case2 single/MF4/MF8 上与 `demo_metrics/_tile_y_thr/visual/*__y8.png` 逐像素差 0（产品 = 实验）。
+- 其它入口不变：`1_Zero原版.bat`（-m sice，纯原版）、`2_边缘增强版.bat`（-m edge，不加任何预处理）。
+- 日志亮度改为 BT.601 Y′（与指标口径一致）：`亮度Y 3.5 → 19.1`。
+- 已知问题（待方案）：near-black 图饱和下降明显（xdark 92→53、case2 201→117、126 124→68、eval15 106→88），观感偏灰 → 见 `docs\Y阈值下移实验_20261218.md` 与后续"偏灰"专项实验。
+
 ## 9. 2026-11-27 修订：auto v3（修正“偏绿 / 噪点多”，并修好大图 OOM）
 
 **问题**：用户反馈 493 那张玩偶图（eval15/493.png）用 `--preprocess auto` 后整体偏绿、噪点多；

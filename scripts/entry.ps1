@@ -5,7 +5,7 @@
 # 三个版本入口的统一实现（由同目录 .bat 用环境变量 ZERODCE_ENTRY 指定）：
 #   original → Zero 原版（不加任何改进）
 #   edge     → 仅边缘增强版（论文 4.9~4.12 的 Sobel 边缘损失，无马赛克预处理）
-#   mosaic   → 去马赛克最终版（两分支场景自适应：近黑专项 + 常规仅色度轻平滑；不含边缘损失）
+#   mosaic   → 去马赛克最终版（统一近黑门控 Y<8：tile8 + 增益>8× + Y<8 块用近黑限增益；不含边缘损失）
 $Entry = "$($env:ZERODCE_ENTRY)".Trim().ToLower()
 if ($Entry -notin @('original', 'edge', 'mosaic')) { $Entry = 'mosaic' }
 
@@ -22,7 +22,7 @@ $enh = Join-Path $repro 'enhance.py'
 $cfg = switch ($Entry) {
     'original' { @{ Title = 'Zero 原版（不加任何改进）'; DirName = 'Zero原版结果'; Args = @('-m', 'sice') } }
     'edge'     { @{ Title = '仅边缘增强版（Sobel 边缘损失）'; DirName = '边缘增强结果'; Args = @('-m', 'edge') } }
-    'mosaic'   { @{ Title = '去马赛克最终版（场景自适应预处理）'; DirName = '去马赛克最终版结果'; Args = @('--preprocess', 'auto') } }
+    'mosaic'   { @{ Title = '去马赛克最终版（统一近黑门控 Y<8）'; DirName = '去马赛克最终版结果'; Args = @('--preprocess', 'auto') } }
 }
 
 function Collect-Files($paths) {

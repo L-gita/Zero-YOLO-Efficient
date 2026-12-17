@@ -263,7 +263,7 @@ def main():
     ap.add_argument("-s", "--scale", type=int, default=0, help="长边缩放到 N 像素（0=不缩放）")
     ap.add_argument("--tile", action="store_true", help="强制分块处理")
     # 马赛克预处理
-    ap.add_argument("--preprocess", default=None, help="预设：auto（推荐，场景自适应）| light | dark | strong（旧预设 mosaic 仍可用）")
+    ap.add_argument("--preprocess", default=None, help="预设：auto（默认入口，统一近黑门控 Y<8）| light | dark | strong（旧预设 mosaic 仍可用）")
     ap.add_argument("--denoise", type=float, default=0.0, help="色度优先降噪强度（0=关, 1=推荐）")
     ap.add_argument("--deblock", type=float, default=0.0, help="JPEG 去块强度（0=关, 1=推荐）")
     ap.add_argument("--prelift", type=float, default=0.0, help="增强前暗部轻抬（0=关, 0.15=推荐）")
@@ -285,9 +285,16 @@ def main():
                     help="近黑中性抬亮的倍率上限（out/in；0=不限。默认 8，低于模型暗区增益 10~13×）")
     ap.add_argument("--near-black-mode", choices=["replace", "cap", "light", "off"], default="replace",
                     help="近黑分支处理：replace=中性抬亮替换（默认）；light=只做色度轻平滑、不抬亮；off=不做后处理（等价模型原样）；cap=限增益实验档")
-    ap.add_argument("--gate-mode", choices=["off", "score", "mean"], default="off",
-                    help="分支选择：off=默认，保持常规输出（近黑分支冻结，等 RGB-D 深度触发）；"
-                         "score=按输出侧 RGB 马赛克评分触发（消融用）；mean=按输入 mean<5 硬分流（旧逻辑，消融用）")
+    ap.add_argument("--gate-mode", choices=["unified", "off", "score", "mean"], default="unified",
+                    help="输出侧流程：unified=默认，统一近黑门控（tile8 + 增益>8 + Y<8，实验 2026-12-18 推荐）；"
+                         "off=保持常规输出（只色度去噪）；score=输出马赛克评分触发（消融用）；mean=按输入 mean<5 硬分流（旧逻辑）")
+    ap.add_argument("--tile-gate-grid", type=int, default=8, help="统一门控分块数（grid×grid，默认 8）")
+    ap.add_argument("--tile-dark-thr", type=float, default=8.0, help="统一门控的暗像素阈值 Y（默认 8.0）")
+    ap.add_argument("--tile-dark-frac", type=float, default=0.80, help="块内暗像素占比阈值（默认 0.80）")
+    ap.add_argument("--tile-gain-thr", type=float, default=8.0, help="块内暗区平均增益阈值（默认 8.0×）")
+    ap.add_argument("--tile-l0", type=float, default=2.0, help="ldg 完全替换的亮度上界 l0（默认 2.0，配 Y<8）")
+    ap.add_argument("--tile-l1", type=float, default=8.0, help="ldg 羽化到不动的亮度上界 l1（默认 8.0，配 Y<8）")
+    ap.add_argument("--tile-strength", type=float, default=0.80, help="ldg 混合强度（默认 0.80）")
     ap.add_argument("--gate-sc", type=float, default=2.0,
                     help="gate 阈值：输出暗区残余色度高频噪声（默认 2.0）")
     ap.add_argument("--gate-flat", type=float, default=0.03,
@@ -407,7 +414,27 @@ def main():
             if auto_mode:
                 u8 = _normal_post(_to_u8(raw), im, args, pp, _cn_in)
                 _gate_src = "常规输出"
-                if args.gate_mode == "score":
+                if args.gate_mode == "unified":
+                    # 统一近黑门控（默认）：整图跑常规输出 reg，再把"暗且增益过大"的块按 ldg 混合
+                    _y_in = pp.y601_u8(np.asarray(im))
+                    _y_dce = pp.y601_u8(_to_u8(raw))
+                    _w, _wi = pp.tile_gate_mask(
+                        _y_in, _y_dce, grid=args.tile_gate_grid,
+                        dark_thr=args.tile_dark_thr, dark_frac=args.tile_dark_frac,
+                        gain_thr=args.tile_gain_thr, feather=0.25)
+                    print(f"    [统一门控] Y<{args.tile_dark_thr:g} 增益>{args.tile_gain_thr:g}×："
+                          f"选中 {_wi['n_tiles_selected']}/{_wi['n_tiles_total']} 块"
+                          f"（{_wi['sel_area_ratio'] * 100:4.1f}% 面积）")
+                    if _wi["n_tiles_selected"] > 0:
+                        _ldg = pp.quantize8(pp.limit_dark_gain(
+                            u8, np.asarray(im), l0=args.tile_l0, l1=args.tile_l1,
+                            gamma=args.dark_gamma, strength=args.tile_strength,
+                            smooth_radius=args.dark_smooth, gain_cap=args.nb_gain_cap))
+                        _blend = (_w[..., None] * _ldg.astype(np.float32)
+                                  + (1.0 - _w[..., None]) * u8.astype(np.float32))
+                        u8 = pp.quantize8(_blend)
+                    _gate_src = "统一近黑门控"
+                elif args.gate_mode == "score":
                     _sc = pp.mosaic_score(u8, np.asarray(im),
                                           sc_thr=args.gate_sc, flat_thr=args.gate_flat)
                     print(f"    [gate] 均值 {_dec['mean']:5.1f} 色度噪声 {_cn_in:4.2f} | 输出暗区 "
@@ -527,10 +554,10 @@ def main():
             else:
                 canvas.save(cp)
 
-        before = float(np.asarray(im).mean())
-        after = float(np.asarray(out8).mean())
+        before = float(pp._luma601(np.asarray(im)).mean())
+        after = float(pp._luma601(out8).mean())
         print(f"[{i}/{len(files)}] {os.path.basename(f):28s} {im.width}x{im.height}  "
-              f"亮度 {before:5.1f} → {after:5.1f}   {dt:4.1f}s  ({mode})  -> {os.path.basename(outp)}")
+              f"亮度Y {before:5.1f} → {after:5.1f}   {dt:4.1f}s  ({mode})  -> {os.path.basename(outp)}")
         done += 1
 
     print(f"\n完成 {done}/{len(files)} 张，用时 {time.time() - t_all:.1f}s，输出目录：{outdir}")

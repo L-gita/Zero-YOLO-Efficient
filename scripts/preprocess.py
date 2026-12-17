@@ -816,3 +816,48 @@ def mosaic_score(u8, low=None, dark_thr=40.0, sc_thr=2.0, flat_thr=3.0, min_dark
     return {"dark_frac": dark_frac, "sc_dark": sc_dark, "flat_dark": flat_dark,
             "amp_dark": amp_dark, "score": score, "trigger": trigger}
 
+
+def y601_u8(u8):
+    """BT.601 luma（Y'），输入 RGB u8；与 scripts/exp_tile_gate._y601 一致。"""
+    f = np.asarray(u8, np.float32)
+    return 0.299 * f[..., 0] + 0.587 * f[..., 1] + 0.114 * f[..., 2]
+
+
+def tile_gate_mask(y_in, y_dce, grid=8, dark_thr=8.0, dark_frac=0.80,
+                   gain_thr=8.0, feather=0.25):
+    """统一近黑门控（Y < dark_thr）：把图切成 grid×grid 块，块内暗像素占比 ≥ dark_frac
+    且暗区平均增益 > gain_thr 的块才用"近黑限增益(ldg)"结果；块掩码高斯羽化后混合。
+    与 scripts/exp_tile_gate.py 的 tile_gate_mask 同算法（阈值实验已验证过）。
+    返回 (w, info)：w∈[0,1] (H,W)；info=选中块数/面积占比。
+    """
+    y_in = np.asarray(y_in, np.float32)
+    y_dce = np.asarray(y_dce, np.float32)
+    H, W = y_in.shape
+    w = np.zeros((H, W), np.float32)
+    th = int(np.ceil(H / float(grid)))
+    tw = int(np.ceil(W / float(grid)))
+    n_sel = 0
+    sel_px = 0
+    for i in range(grid):
+        for j in range(grid):
+            y0, y1 = i * th, min((i + 1) * th, H)
+            x0, x1 = j * tw, min((j + 1) * tw, W)
+            if y0 >= y1 or x0 >= x1:
+                continue
+            yi = y_in[y0:y1, x0:x1]
+            ye = y_dce[y0:y1, x0:x1]
+            m = yi < dark_thr
+            if float(m.mean()) < dark_frac:
+                continue
+            yim = float(yi[m].mean())
+            if yim <= 1e-3:
+                continue
+            if float(ye[m].mean()) / yim > gain_thr:
+                w[y0:y1, x0:x1] = 1.0
+                n_sel += 1
+                sel_px += m.size
+    if n_sel > 0 and feather > 0:
+        k = max(1, int(round(th * feather * 2)) * 2 + 1)
+        w = cv2.GaussianBlur(w, (k, k), sigmaX=max(0.8, th * feather * 0.5))
+    return w, dict(n_tiles_selected=n_sel, n_tiles_total=grid * grid,
+                   sel_area_ratio=sel_px / float(H * W), w_mean=float(w.mean()))
