@@ -155,11 +155,37 @@ def limit_dark_gain(enh, low, l0=6.0, l1=20.0, gamma=0.40, strength=0.85,
 # ----------------------------------------------------------------------------
 # 统一近黑门控（8×8 块级）
 # ----------------------------------------------------------------------------
+def _bilinear_grid_up(s, H, W, grid):
+    """把 grid×grid 的块分数按"块中心"双线性铺到 H×W（连续权重场，跨约 2 个块渐变）。"""
+    th = int(np.ceil(H / float(grid)))
+    tw = int(np.ceil(W / float(grid)))
+    yc = (np.arange(H, dtype=np.float32) + 0.5) / th - 0.5
+    xc = (np.arange(W, dtype=np.float32) + 0.5) / tw - 0.5
+    yc = np.clip(yc, 0.0, grid - 1.0)
+    xc = np.clip(xc, 0.0, grid - 1.0)
+    y0 = np.floor(yc).astype(np.int32)
+    x0 = np.floor(xc).astype(np.int32)
+    y1 = np.minimum(y0 + 1, grid - 1)
+    x1 = np.minimum(x0 + 1, grid - 1)
+    wy = (yc - y0)[:, None]
+    wx = (xc - x0)[None, :]
+    top = s[y0][:, x0] * (1.0 - wx) + s[y0][:, x1] * wx
+    bot = s[y1][:, x0] * (1.0 - wx) + s[y1][:, x1] * wx
+    return (top * (1.0 - wy) + bot * wy).astype(np.float32)
+
+
 def tile_gate_mask(y_in, y_dce, grid=8, dark_thr=8.0, dark_frac=0.80,
-                   gain_thr=8.0, feather=0.25):
+                   gain_thr=8.0, feather=0.25, transition="none",
+                   ramp_frac=0.70, ramp_gain=6.0):
     """统一近黑门控（Y < dark_thr）：把图切成 grid×grid 块，块内暗像素占比 ≥ dark_frac
     且暗区平均增益 > gain_thr 的块才用"近黑限增益(ldg)"结果；块掩码高斯羽化后混合。
     与 scripts/exp_tile_gate.py 的 tile_gate_mask 同算法（阈值实验已验证过）。
+    transition:
+      "none"     : 旧版——硬 0/1 选块 + 高斯羽化 feather；
+      "bilinear" : 过渡方案第 1+2 步——连续块评分 + 双线性铺图：
+                   s_dark = clip((暗占比 − ramp_frac)/(dark_frac − ramp_frac), 0, 1)  # 默认 ramp_frac=0.70
+                   s_gain = clip((暗区增益 − ramp_gain)/(gain_thr − ramp_gain), 0, 1)  # 默认 ramp_gain=6.0
+                   s = s_dark·s_gain，按块中心双线性上采样为连续权重 w∈[0,1]。
     返回 (w, info)：w∈[0,1] (H,W)；info=选中块数/面积占比。
     """
     y_in = np.asarray(y_in, np.float32)
@@ -170,6 +196,7 @@ def tile_gate_mask(y_in, y_dce, grid=8, dark_thr=8.0, dark_frac=0.80,
     tw = int(np.ceil(W / float(grid)))
     n_sel = 0
     sel_px = 0
+    s = np.zeros((grid, grid), np.float32)
     for i in range(grid):
         for j in range(grid):
             y0, y1 = i * th, min((i + 1) * th, H)
@@ -179,7 +206,19 @@ def tile_gate_mask(y_in, y_dce, grid=8, dark_thr=8.0, dark_frac=0.80,
             yi = y_in[y0:y1, x0:x1]
             ye = y_dce[y0:y1, x0:x1]
             m = yi < dark_thr
-            if float(m.mean()) < dark_frac:
+            df = float(m.mean())
+            if transition == "bilinear":
+                if not m.any():
+                    continue
+                yim = float(yi[m].mean())
+                if yim <= 1e-3:
+                    continue
+                g = float(ye[m].mean()) / yim
+                s_dark = float(np.clip((df - ramp_frac) / max(dark_frac - ramp_frac, 1e-3), 0.0, 1.0))
+                s_gain = float(np.clip((g - ramp_gain) / max(gain_thr - ramp_gain, 1e-3), 0.0, 1.0))
+                s[i, j] = s_dark * s_gain
+                continue
+            if df < dark_frac:
                 continue
             yim = float(yi[m].mean())
             if yim <= 1e-3:
@@ -188,11 +227,19 @@ def tile_gate_mask(y_in, y_dce, grid=8, dark_thr=8.0, dark_frac=0.80,
                 w[y0:y1, x0:x1] = 1.0
                 n_sel += 1
                 sel_px += m.size
+    if transition == "bilinear":
+        w = _bilinear_grid_up(s, H, W, grid)
+        n_sel = int((s >= 0.5).sum())
+        sel_px = int((w > 0.5).sum())
+        return w, dict(n_tiles_selected=n_sel, n_tiles_total=grid * grid,
+                       sel_area_ratio=sel_px / float(H * W), w_mean=float(w.mean()),
+                       score_mean=float(s.mean()), transition="bilinear")
     if n_sel > 0 and feather > 0:
         k = max(1, int(round(th * feather * 2)) * 2 + 1)
         w = cv2.GaussianBlur(w, (k, k), sigmaX=max(0.8, th * feather * 0.5))
     return w, dict(n_tiles_selected=n_sel, n_tiles_total=grid * grid,
-                   sel_area_ratio=sel_px / float(H * W), w_mean=float(w.mean()))
+                   sel_area_ratio=sel_px / float(H * W), w_mean=float(w.mean()),
+                   transition="none")
 
 
 # ----------------------------------------------------------------------------
