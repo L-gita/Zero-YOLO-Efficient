@@ -326,8 +326,8 @@ def main():
     ap.add_argument("--v4-tau", type=float, default=5.0, help="v4 色度噪声阈值（越大越保守）")
     ap.add_argument("--v4-beta", type=float, default=1.6, help="v4 亮度结构保护系数（越大越保护真实彩边）")
     ap.add_argument("--v4-guide", type=int, default=16, help="v4 权重羽化半径（像素）")
-    ap.add_argument("--shadow-lift", type=float, default=-1.0,
-                    help="阴影补偿（Y 通道暗部抬几级）；-1=自动（启用预处理且输入均值<15 时抬 4 级；-m sice 原版不受影响），0=关闭")
+    ap.add_argument("--shadow-lift", type=float, default=0.0,
+                    help="阴影补偿（Y 通道暗部抬几级）；0=关闭（默认，2026-12-18 起：当前默认管线不再加）；-1=旧自动（启用预处理且输入均值<15 时抬 4 级）；也可直接给级数")
     ap.add_argument("--bit16", action="store_true", help="输出 16-bit PNG")
     args = ap.parse_args()
     warn_fallbacks()
@@ -406,7 +406,7 @@ def main():
             _dec = None
             if auto_mode:
                 pre = im
-                _skipped = True
+                _skipped = False
                 _dec = pp.auto_decision(np.asarray(im), mean_thr=args.near_black_mean)
                 _cn_in = float(_dec["chroma_noise"])
             elif use_pre:
@@ -493,7 +493,9 @@ def main():
             continue
         dt = time.time() - t0
 
-        # 阴影补偿（只对很暗的图）：找回"阴影被加重"的 1~3 级
+        # 阴影补偿（可选，默认关闭）：旧管线用于抵消"去噪后阴影变暗"约 1~4 级；
+        # 当前默认（统一门控 + fuse2_50，不再做亮度降噪）经 A/B 验证不再需要，默认 0；
+        # --shadow-lift -1 可恢复旧自动行为（启用预处理且输入均值<15 时 Y+4），也可直接给级数。
         _lift = args.shadow_lift
         if _lift < 0:
             # 只有"启用了预处理"时才自动加暗部补偿；-m sice（纯原版）必须保持原样

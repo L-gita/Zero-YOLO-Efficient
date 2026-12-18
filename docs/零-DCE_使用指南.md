@@ -341,3 +341,5 @@ python C:\Users\12983\Documents\repro\enhance.py 照片.jpg -m sice -c
 - 其它入口不变：`1_Zero原版.bat`（纯原版）、`2_边缘增强版.bat`（仅边缘损失，无预处理）。
 - 想退回旧默认（只做色度去噪）：`python enhance.py 输入 -o 输出 --preprocess auto --gate-mode off`。
 - 已知权衡：融合档仍比"仅色度去噪 reg"略灰/略低 seg mAP（fuse2_50：case2 single mAP50-95 .4891 vs reg .5199），这是"去马赛克"与"保色/保识别"之间的折中。
+- **2026-12-18 23:50 修订：收尾的阴影补偿已移除**——`--shadow-lift` 默认从 -1 改为 0（关闭）；需要旧行为（整图均值<15 时 Y+4 级）就显式加 `--shadow-lift -1` 或正数级数。A/B 依据见 `docs\阴影补偿A-B_20261218.md`；此前 auto 路径因 `_skipped` 逻辑本就没有加过它，所以历史数字=无补偿。
+- 命令行默认只出成片；要并排对比图加 `-c`（没有 `--no-compare` 这个参数）。
