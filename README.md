@@ -878,3 +878,10 @@ python enhance.py 你的图.png --preprocess auto -c -o 增强结果
 - 三个入口都不含「边缘损失 + 马赛克预处理」的组合版；需要更强去噪可用命令行 `--preprocess dark`，想调轻用 `--auto-strength 0.5`。
 - 大图（>6 MP）自动分块推理，12 MP 约 11 s。
 - 想对比两个版本：`python scripts\compare_preprocess.py 原图 改进图`，或 `enhance.py -c` 生成左右对比。
+
+### 8.39 fuse2_50 用法与系统结构（2026-12-18 23:35）
+
+- 新增 `docs\fuse2_50使用方法与系统结构.md`：`3_去马赛克最终版.bat` 实跑方法（双击/拖拽/命令行）、已部署确认（`--preprocess auto` = 统一近黑门控 Y<8 + 近黑区色度 fuse2_50）、7 张实测表、7 阶段系统结构、三个 bat 的区别、消融开关、指标口径提醒。
+- 新增图：`docs\fig_system_overview_fuse2_50.png`（系统结构流程图）、`docs\fig_fuse2_50_demo.png`（6 图 × 输入/原版/新默认）。
+- 新增脚本：`scripts\fig_fuse2_50_demo.py`、`scripts\fig_system_overview_fuse2_50.py`；实跑产物在 `demo_metrics\test_fuse2_50\`（含 bat 输出 `input\去马赛克最终版结果\`）。
+
