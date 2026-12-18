@@ -812,6 +812,12 @@ b_clean_metrics.{csv,md}`。
 - 结论口径：融合档在"不灰（S 约 117→133）"与"近黑去马赛克"间折中；标准指标（PSNR/SSIM/LPIPS/NIQE/PI 等）在 A/B/融合之间不敏感，选档以 S/色噪/彩块 + 目视 + seg mAP 为准。
 - 文档：`docs\A-B融合与126图实验_20261218.md`、`docs\A-B保色实验_20261218.md`；脚本：`scripts\exp_ab_fuse.py`、`exp_ab_fuse_seg.py`、`exp_default_fuse2_50_eval.py`；图：`docs\fig_ab_fuse_126.png`、`docs\fig_ab_chroma_case2.png`。
 
+### 8.41 当前流程梳理（2026-12-19）
+
+清理后最终版（`3_去马赛克最终版.bat` = `enhance.py --preprocess auto`）的完整流程：
+`① 输入 → ② DCE-Net 原版（权重不动）→ ③ 常规输出（只对低信号平坦区 Cb/Cr 双边去噪，Y 不动）→ ④ 统一近黑门控（8×8 块：块内 Y<8 像素≥80% 且 暗区平均增益>8×）→ ⑤ 选中块做近黑限增益 ldg（中性抬亮 γ=0.45、增益封顶 8×、色度 fuse2_50 保色）→ ⑥ 块权重羽化混合 → ⑦ 收尾（阴影补偿已移除，默认关闭）→ 输出`。
+详见 `docs\当前流程_20261219.md`；总图 `docs\fig_system_overview_fuse2_50.png`；真实图分阶段图 `docs\fig_pipeline_gate_demo_20261219.png`。
+
 ## 9. 2026-11-27 修订：auto v3（修正“偏绿 / 噪点多”，并修好大图 OOM）
 
 **问题**：用户反馈 493 那张玩偶图（eval15/493.png）用 `--preprocess auto` 后整体偏绿、噪点多；

@@ -51,13 +51,13 @@ def main():
         "② Zero-DCE（DCE-Net）\n\n79,416 参数 · 8 次迭代\n权重 sice Epoch50\n（可选 official / edge）\n大图自动分块", fs=11.5, bold=True)
     # 3 常规输出侧
     box(ax, 33.5, 44.0, 15.5, 13.0, C_GREEN, EDGE_G,
-        "③ 常规输出侧（只动色度）\n\n平坦区色度双边去噪\n+ 幅度还原（≤1.15×）\nσc 四档：<0.3 跳过\n0.3~0.6 / 0.6~1.0 / ≥1.0\n→ 0.35σc / 0.5σc / 0.7σc\nY 通道完全不动", fs=10.5, bold=True)
+        "③ 常规输出侧（只动色度）\n\n平坦区色度双边去噪\n（只动 Cb/Cr，无幅度还原）\nσc 四档：<0.3 跳过\n0.3~0.6 / 0.6~1.0 / ≥1.0\n→ 0.35σc / 0.5σc / 0.7σc\nY 通道完全不动", fs=10.5, bold=True)
     # 4 门控
     box(ax, 33.5, 27.0, 15.5, 11.5, C_YELLOW, EDGE_O,
         "④ 统一近黑门控（8×8 块）\n\n块内 Y<8 且 暗区平均增益>8×\n→ 选中该块（块掩码高斯羽化）\n不满足 → 保持 ③ 常规输出", fs=10.5, bold=True)
     # 5 ldg
     box(ax, 55.5, 24.5, 22.0, 16.5, C_ORANGE, EDGE_O,
-        "⑤ 近黑限增益 ldg（仅选中块）\n\n· 中性抬亮：γ=0.45（Y<2 全替换，2~8 线性羽化，>8 不动）\n· 增益上限 8×（BT.601 Y′，防噪声放大）\n· 近黑区色度 fuse2_50（默认）：\n    g = clip(lifted/(x·255), 0, 12)\n    amp = 0.5·clip(g, 0, 2.0) + 0.5·0.5\n    C_out = 128 + amp·(C_in输入 − 128)\n· strength 0.80 · smooth_radius 8", fs=9.8, bold=False)
+        "⑤ 近黑限增益 ldg（仅选中块）\n\n· 中性抬亮：γ=0.45（Y<2 全替换，2~8 线性羽化，>8 不动）\n· 增益上限 8×（BT.601 Y′，防噪声放大）\n· 近黑区色度 fuse2_50（默认）：\n    g = min(clip(lifted/(x·255), 0, 12), 2.0)\n    C_out = 128 + 0.5·g·(C_in输入−128)\n              + 0.25·(C_reg−128)\n· strength 0.80 · smooth_radius 8", fs=9.8, bold=False)
     # 6 收尾
     box(ax, 55.5, 45.0, 22.0, 12.0, C_GRAY, "#777",
         "⑥ 收尾（全图）\n\n· 阴影补偿：已移除（--shadow-lift 默认 0，关闭）\n· 可选开关（默认关）：--y-gain / --target-mean / --shadow-lift\n· 输出 8-bit（或 --bit16）", fs=10.0)
