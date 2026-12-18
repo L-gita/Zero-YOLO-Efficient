@@ -343,3 +343,9 @@ python C:\Users\12983\Documents\repro\enhance.py 照片.jpg -m sice -c
 - 已知权衡：融合档仍比"仅色度去噪 reg"略灰/略低 seg mAP（fuse2_50：case2 single mAP50-95 .4891 vs reg .5199），这是"去马赛克"与"保色/保识别"之间的折中。
 - **2026-12-18 23:50 修订：收尾的阴影补偿已移除**——`--shadow-lift` 默认从 -1 改为 0（关闭）；需要旧行为（整图均值<15 时 Y+4 级）就显式加 `--shadow-lift -1` 或正数级数。A/B 依据见 `docs\阴影补偿A-B_20261218.md`；此前 auto 路径因 `_skipped` 逻辑本就没有加过它，所以历史数字=无补偿。
 - 命令行默认只出成片；要并排对比图加 `-c`（没有 `--no-compare` 这个参数）。
+
+### 16. 2026-12-19 清理：只保留最终版用到的参数与函数
+
+- 删除了未生效/废弃参数与旧分支：`--auto-strength`、`--near-black-*`、`--nb-y-gain/--nb-strength/--nb-black-anchor`、`--dark-gain-cap`、`--gate-sc/--gate-flat`、`--v4-*`、`--preprocess mosaic|light|dark|strong`、`--denoise/--deblock/--prelift/--post/--guided/--limit-dark`、`--chroma-mode smooth`、`--dehaze`（详见 `docs\清理执行记录_20261219.md`）。
+- 当前默认不变：`3_去马赛克最终版.bat` = `--preprocess auto`（统一近黑门控 Y<8 + 近黑区色度 fuse2_50；阴影补偿默认 0）；重构前后 90 个输出 sha256 完全一致。
+- 三个 bat、`enhance.py`、`指标计算器.bat` 都验证可用；旧实验脚本不再保证可跑。

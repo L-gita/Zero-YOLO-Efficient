@@ -1,7 +1,7 @@
-r"""用 Zero-DCE 增强自己的照片（可选：马赛克预处理 + 16-bit 输出）。
+r"""用 Zero-DCE 增强自己的照片（最终版 = --preprocess auto）。
 
 用法（Windows，命令行）：
-    & C:\Users\12983\Documents\repro\.venv\Scripts\python.exe C:\Users\12983\Documents\repro\enhance.py <照片或文件夹> [更多...]
+    python enhance.py <照片或文件夹> [选项]
 
 常用选项：
     -o / --out DIR        输出目录（默认：第一张照片旁边的 "enhanced" 文件夹）
@@ -11,20 +11,28 @@ r"""用 Zero-DCE 增强自己的照片（可选：马赛克预处理 + 16-bit �
     -j / --jpg            输出 JPEG（默认：输入是 jpg 就存 jpg，其它存 png）
     -s / --scale N        先把长边缩到 N 再处理（默认 0=不缩放）
     --tile                强制分块处理（超大清不了显存时用）
+    --bit16               输出 16-bit PNG（--preprocess auto 时保留浮点结果再存）
+    --preprocess auto     最终版管线（= 3_去马赛克最终版.bat）：DCE 出图 → 常规输出（只对平坦区色度去噪 +
+                          幅度还原，Y 不动）→ 统一近黑门控（8×8 块：块内 Y<8 占比≥0.80 且 暗区平均增益>8× 才选中）
+                          → 选中块做近黑限增益（中性抬亮 γ=0.45、增益上限 8×、近黑区色度 fuse2_50）→ 与常规输出按块权重混合
+    --preprocess none     不对结果做任何预处理/后处理（纯 DCE 输出；不写 --preprocess 时的默认行为）
+    --gate-mode off       走常规输出，不做统一近黑门控（消融用）
+    --chroma-mode light   （默认）常规输出的色度平滑方式：light=按输入色度噪声分段平滑；desat=全局去饱和；none=不碰色度
+    --shadow-lift 0       暗部补偿（0=关，默认；-1=旧自动：仅 --preprocess auto 且输入均值<15 时 Y+4；或直接给级数）
+    --y-gain 1.0 / --target-mean 0   输出亮度微调（默认不动；高光不削）
+    --nb-gain-cap 8.0     近黑中性抬亮的倍率上限（out/in；0=不限）
+    --tile-*              统一门控与近黑限增益的参数（默认值即最终版；消融实验别改）
 
-马赛克预处理（默认全关，不写就和以前完全一样）：
-    --denoise FLOAT       色度优先降噪强度（0=关；1=推荐；2=很强）
-    --deblock FLOAT       JPEG 8x8 去块强度（0=关；1=推荐）
-    --prelift FLOAT       增强前暗部轻抬（0=关；0.15=推荐）
-    --post FLOAT          增强后保边平滑（0=关；1=推荐）
-    --bit16               输出 16-bit PNG（避免再被压回 8-bit）
-    --preprocess preset   一键预设：auto（推荐，E10 场景自适应）/ mosaic（旧版 E9）/ light / dark
+已删除（2026-12-19，见 docs/待清理清单_20261219.md）：
+    --dehaze / --dehaze-mode、--auto-strength、--v4-* / --preprocess v4、--preprocess mosaic|light|dark|strong、
+    --denoise/--deblock/--prelift/--post/--guided/--limit-dark、--dark-gain-cap、--gate-sc/--gate-flat、
+    --near-black-mean、--near-black-mode、--nb-y-gain、--nb-black-anchor、--nb-strength 及旧 score/mean 分流分支。
 
 例：
     python enhance.py D:\照片\夜景.jpg
     python enhance.py D:\照片\全家福 -o D:\增强结果 -c
     python enhance.py "D:\照片\夜景.jpg" -m official
-    python enhance.py "D:\照片\夜景.jpg" --preprocess auto -c        # 治马赛克（推荐）
+    python enhance.py "D:\照片\夜景.jpg" --preprocess auto -c        # 最终版（治马赛克）
 """
 import argparse
 import glob
@@ -53,8 +61,7 @@ sys.path.insert(0, os.path.join(ROOT, "scripts"))
 warnings.filterwarnings("ignore")
 
 import model  # noqa: E402
-import preprocess as pp
-import preprocess_v4 as ppv4  # noqa: E402
+import preprocess as pp  # noqa: E402
 
 EXTS = (".jpg", ".jpeg", ".png", ".bmp", ".tif", ".tiff", ".webp")
 _FALLBACK_USED = {}
@@ -85,24 +92,6 @@ MODELS = {
     "sice": _w(os.path.join("snapshots_sice", "Epoch50.pth"), "sice_Epoch50.pth"),
     "edge": _w(os.path.join("snapshots_sice_edge", "Epoch49.pth"), "edge_Epoch49.pth"),
     "lol": _w(os.path.join("snapshots_run", "Epoch199.pth"), "sice_Epoch49.pth"),
-}
-# 预处理预设：--preprocess 一键选
-PRESETS = {
-    # auto = E10 场景自适应：先估噪声/块效应，再决定要不要降噪/去块/轻抬；
-    # 后处理只在暗图上做"只动亮度"的近黑限增益 + 近黑区掩码色度降噪
-    "auto": dict(denoise=-1.0, deblock=-1.0, prelift=-1.0, guided=0.0, limit_dark=-1.0,
-                 dark_gamma=0.60, dark_smooth=8),
-    # mosaic（推荐）：轻度预处理 + 亮度引导色度平滑 + 近黑区限增益（消除彩色大斑块）
-    "mosaic": dict(denoise=0.5, deblock=0.5, prelift=0.10, guided=0.5, limit_dark=0.80, dark_gamma=0.55, dark_smooth=8),
-    # v4：保守预处理 + A+B 色度去噪（色度噪声判据 + 引导羽化），只动色度不动亮度结构
-    "v4": dict(denoise=-1.0, deblock=-1.0, prelift=-1.0, guided=0.0, limit_dark=-1.0,
-               dark_gamma=0.55, dark_smooth=8),
-    # light（温和）：一般夜景，尽量少动细节
-    "light": dict(denoise=0.4, deblock=0.0, prelift=0.06, guided=0.3, limit_dark=0.0, dark_gamma=0.70, dark_smooth=8),
-    # dark（极暗）：更猛一点
-    "dark": dict(denoise=1.0, deblock=1.0, prelift=0.20, guided=0.8, limit_dark=1.0, dark_gamma=0.50, dark_smooth=10),
-    # 兼容旧名字
-    "strong": dict(denoise=1.0, deblock=1.0, prelift=0.20, guided=0.8, limit_dark=1.0, dark_gamma=0.50, dark_smooth=10),
 }
 _net_cache = {}
 
@@ -185,6 +174,21 @@ def _tiled(net, pil, tile=1024, overlap=128):
     return out
 
 
+_OUT_SUFFIX = ("_enhanced", "_enhanced16", "_compare")
+
+
+def _is_prev_output(path):
+    """跳过上一次增强的输出（避免"把结果再增强一遍"；对文件夹递归/重复运行时尤其重要）。"""
+    stem = os.path.splitext(os.path.basename(path))[0]
+    if stem.endswith(_OUT_SUFFIX):
+        return True
+    parts = os.path.abspath(path).replace("\\", "/").split("/")
+    for d in parts[:-1]:
+        if d.endswith("结果") or d in ("enhanced", "去马赛克最终版结果", "Zero原版结果", "边缘增强结果"):
+            return True
+    return False
+
+
 def collect_inputs(paths):
     files = []
     for p in paths:
@@ -197,8 +201,8 @@ def collect_inputs(paths):
             files.append(p)
         else:
             print(f"[跳过] 找不到: {p}")
+    files = [f for f in files if not _is_prev_output(f)]
     return sorted(dict.fromkeys(files))
-
 
 
 def _to_u8(raw):
@@ -208,7 +212,8 @@ def _to_u8(raw):
 
 
 def _normal_post(u8, im, args, pp, cn_in):
-    """常规流程的输出侧：只对色度做轻度平滑（不动亮度/纹理）。"""
+    """常规流程的输出侧：只对色度做轻度平滑（不动亮度/纹理）。
+    light=按输入色度噪声分段平滑（最终版默认）；desat=全局去饱和（消融）；none=不碰色度（消融）。"""
     if args.chroma_mode == "light":
         _s = float(pp.chroma_light_strength(cn_in))
         if _s > 0:
@@ -224,37 +229,8 @@ def _normal_post(u8, im, args, pp, cn_in):
     return u8
 
 
-def _near_black_post(u8, im, args, pp):
-    """抗马赛克分支的输出侧：色度引导平滑 + 近黑限增益（中性抬亮/保结构）。"""
-    _cn_nb = float(pp.estimate_chroma_noise(np.asarray(im)))
-    _s_nb = (float(np.clip(0.35 + 0.9 * _cn_nb, 0.35, 1.0))
-             if args.nb_strength == "auto" else 1.0)
-    if args.near_black_mode == "off":
-        print("    [近黑] off：不做任何后处理（等价模型原样输出）")
-        return np.asarray(u8, np.uint8)
-    if args.near_black_mode == "light":
-        print(f"    [近黑] light：只做色度轻平滑（强度 {_s_nb:.2f}），不抬亮")
-        u8 = pp.chroma_guided_smooth(u8, luma_guide=u8, radius=2, eps=1e-3, strength=0.35 * _s_nb)
-        return pp.quantize8(np.asarray(u8, np.float32))
-    print(f"    [近黑] 色度噪声 {_cn_nb:.2f} → 强度 {_s_nb:.2f}（{args.near_black_mode}，"
-          f"γ={args.dark_gamma:g}，抬亮上限={args.nb_gain_cap:g}×，近黑提亮={args.nb_y_gain:g}，luma=BT.601 Y'）")
-    u8 = pp.chroma_guided_smooth(u8, luma_guide=u8, radius=2, eps=1e-3, strength=0.5 * _s_nb)
-    if args.near_black_mode == "cap":
-        u8 = pp.quantize8(pp.limit_dark_gain_cap(
-            u8, np.asarray(im), l0=3.0, l1=12.0, gain_cap=args.dark_gain_cap,
-            strength=0.80 * _s_nb, smooth_radius=args.dark_smooth,
-            black_anchor=args.nb_black_anchor),)
-    else:
-        u8 = pp.quantize8(pp.limit_dark_gain(
-            u8, np.asarray(im), l0=3.0, l1=12.0, gamma=args.dark_gamma,
-            strength=0.80 * _s_nb, smooth_radius=args.dark_smooth,
-            black_anchor=args.nb_black_anchor, gain_cap=args.nb_gain_cap),)
-    if args.nb_y_gain and abs(float(args.nb_y_gain) - 1.0) > 1e-6:
-        u8 = pp.y_gamma_from_gain(u8, float(args.nb_y_gain))
-    return u8
-
 def main():
-    ap = argparse.ArgumentParser(description="用 Zero-DCE 增强自己的照片（可选马赛克预处理）")
+    ap = argparse.ArgumentParser(description="用 Zero-DCE 增强自己的照片（--preprocess auto = 最终版）")
     ap.add_argument("inputs", nargs="+", help="照片文件或文件夹（可多个）")
     ap.add_argument("-o", "--out", default=None, help="输出目录")
     ap.add_argument("-m", "--model", default="sice", help="official|sice|edge|lol|.pth 路径")
@@ -262,106 +238,45 @@ def main():
     ap.add_argument("-j", "--jpg", action="store_true", help="输出 jpg")
     ap.add_argument("-s", "--scale", type=int, default=0, help="长边缩放到 N 像素（0=不缩放）")
     ap.add_argument("--tile", action="store_true", help="强制分块处理")
-    # 马赛克预处理
-    ap.add_argument("--preprocess", default=None, help="预设：auto（默认入口，统一近黑门控 Y<8）| light | dark | strong（旧预设 mosaic 仍可用）")
-    ap.add_argument("--denoise", type=float, default=0.0, help="色度优先降噪强度（0=关, 1=推荐）")
-    ap.add_argument("--deblock", type=float, default=0.0, help="JPEG 去块强度（0=关, 1=推荐）")
-    ap.add_argument("--prelift", type=float, default=0.0, help="增强前暗部轻抬（0=关, 0.15=推荐）")
-    ap.add_argument("--post", type=float, default=0.0, help="增强后双边平滑（旧参数，一般不用）")
-    ap.add_argument("--guided", type=float, default=0.0, help="增强后亮度引导的色度平滑（推荐 0.5~0.8）")
-    ap.add_argument("--limit-dark", type=float, default=0.0,
-                    help="近黑区限增益：0=关，0.85=推荐（用中性抬亮替代彩色放大，消除大色块）")
-    ap.add_argument("--dark-gamma", type=float, default=0.45,
-                    help="近黑区抬亮的 gamma（越大越暗；0.45=默认，0.55=旧默认，1.0=几乎不提亮）")
-    ap.add_argument("--dark-gain-cap", type=float, default=6.0,
-                    help="近黑区限增益上限（cap 模式；越小越保守，默认 6.0）")
-    ap.add_argument("--dark-smooth", type=int, default=8,
-                    help="近黑区抬亮前对亮度做大模糊的半径（消除 8bit 台阶造成的硬灰块）")
-    ap.add_argument("--near-black-mean", type=float, default=5.0,
-                    help="近黑分支的亮度门槛（默认 5.0；仅消融实验用，正式版勿改）")
-    ap.add_argument("--nb-y-gain", type=float, default=1.2,
-                    help="近黑分支专用整体提亮增益（只作用于近黑分支；默认 1.2≈+20%%，1.0=不提亮）")
-    ap.add_argument("--nb-gain-cap", type=float, default=8.0,
-                    help="近黑中性抬亮的倍率上限（out/in；0=不限。默认 8，低于模型暗区增益 10~13×）")
-    ap.add_argument("--near-black-mode", choices=["replace", "cap", "light", "off"], default="replace",
-                    help="近黑分支处理：replace=中性抬亮替换（默认）；light=只做色度轻平滑、不抬亮；off=不做后处理（等价模型原样）；cap=限增益实验档")
-    ap.add_argument("--gate-mode", choices=["unified", "off", "score", "mean"], default="unified",
-                    help="输出侧流程：unified=默认，统一近黑门控（tile8 + 增益>8 + Y<8，实验 2026-12-18 推荐）；"
-                         "off=保持常规输出（只色度去噪）；score=输出马赛克评分触发（消融用）；mean=按输入 mean<5 硬分流（旧逻辑）")
+    ap.add_argument("--preprocess", choices=["auto", "none"], default=None,
+                    help="auto=最终版（常规输出 + 统一近黑门控）；none/不写=纯 DCE 输出（无预处理/后处理）")
+    ap.add_argument("--chroma-mode", choices=["light", "desat", "none"], default="light",
+                    help="常规输出的色度处理：light=按色度噪声分段平滑（默认）；desat=全局去饱和；none=不碰色度")
+    ap.add_argument("--gate-mode", choices=["unified", "off"], default="unified",
+                    help="统一近黑门控：unified=默认（8×8 块级：Y<8 且 增益>8×）；off=只做常规输出")
     ap.add_argument("--tile-gate-grid", type=int, default=8, help="统一门控分块数（grid×grid，默认 8）")
     ap.add_argument("--tile-dark-thr", type=float, default=8.0, help="统一门控的暗像素阈值 Y（默认 8.0）")
     ap.add_argument("--tile-dark-frac", type=float, default=0.80, help="块内暗像素占比阈值（默认 0.80）")
     ap.add_argument("--tile-gain-thr", type=float, default=8.0, help="块内暗区平均增益阈值（默认 8.0×）")
-    ap.add_argument("--tile-l0", type=float, default=2.0, help="ldg 完全替换的亮度上界 l0（默认 2.0，配 Y<8）")
-    ap.add_argument("--tile-l1", type=float, default=8.0, help="ldg 羽化到不动的亮度上界 l1（默认 8.0，配 Y<8）")
+    ap.add_argument("--tile-l0", type=float, default=2.0, help="ldg 完全替换的亮度上界 l0（默认 2.0）")
+    ap.add_argument("--tile-l1", type=float, default=8.0, help="ldg 羽化到不动的亮度上界 l1（默认 8.0）")
     ap.add_argument("--tile-strength", type=float, default=0.80, help="ldg 混合强度（默认 0.80）")
     ap.add_argument("--tile-chroma-mode", choices=["neutral", "keep", "blend", "fuse"], default="fuse",
                     help="近黑门控区的色度处理：fuse=保色+混合融合（默认，等价 fuse2_50：cap=2、k=0.50、w=0.5）；"
-                         "neutral=置中性（偏灰，旧默认）；keep=保输入色度；blend=按比例保留常规输出色度")
+                         "neutral=置中性（旧默认，偏灰）；keep=保输入色度；blend=按比例保留常规输出色度")
     ap.add_argument("--tile-chroma-cap", type=float, default=2.0, help="keep/fuse 的输入色度放大上限（默认 2.0）")
     ap.add_argument("--tile-chroma-k", type=float, default=0.50, help="blend/fuse 的常规输出色度比例 k（默认 0.50）")
     ap.add_argument("--tile-chroma-w", type=float, default=0.5, help="fuse 的权重：保色（输入色度）占比 w（默认 0.5）")
-    ap.add_argument("--gate-sc", type=float, default=2.0,
-                    help="gate 阈值：输出暗区残余色度高频噪声（默认 2.0）")
-    ap.add_argument("--gate-flat", type=float, default=0.03,
-                    help="gate 阈值：输出暗区平坦块占比（0~1，默认 0.03）")
-    ap.add_argument("--nb-black-anchor", type=float, default=0.0,
-                    help="近黑分支黑点重锚（0=关；3~8 灰阶）：把中性抬亮的灰底压掉，减少画面发灰")
-    ap.add_argument("--nb-strength", choices=["auto", "fixed"], default="fixed",
-                    help="近黑分支强度：fixed=固定 1.0（默认，配合 replace 最优）；auto=按输入色度噪声自适应（cap 实验档用）")
+    ap.add_argument("--dark-gamma", type=float, default=0.45,
+                    help="近黑抬亮的 gamma（越大越暗；0.45=默认，0.55=旧默认，1.0=几乎不提亮）")
+    ap.add_argument("--dark-smooth", type=int, default=8,
+                    help="近黑区抬亮前对亮度做大模糊的半径（消除 8bit 台阶造成硬灰块）")
+    ap.add_argument("--nb-gain-cap", type=float, default=8.0,
+                    help="近黑中性抬亮的倍率上限（out/in；0=不限。默认 8，低于模型暗区增益 10~13×）")
+    ap.add_argument("--shadow-lift", type=float, default=0.0,
+                    help="阴影补偿（Y 通道暗部抬几级）；0=关闭（默认）；-1=旧自动（--preprocess auto 且输入均值<15 时抬 4 级）；或直接给级数")
     ap.add_argument("--y-gain", type=float, default=1.0,
                     help="输出亮度增益（Y 通道 gamma 提亮，>1 提亮、高光不削；默认 1.0 不动）")
     ap.add_argument("--target-mean", type=float, default=0.0,
                     help="把输出 Y 均值拉到目标值（0~255；默认 0=关闭）")
-    ap.add_argument("--auto-strength", type=float, default=-1.0,
-                    help="auto 模式强度；-1=自动（A 档：非近黑图不做亮度预处理、仅按色度噪声轻平滑；近黑图强处理），1.0=强制全强度，0=完全等价原版，也可给 0~2")
-    ap.add_argument("--chroma-mode", choices=["light", "smooth", "desat", "none"], default="light",
-                    help="auto 模式下如何处理色度：light=只做轻度色度平滑(不动亮度/纹理，推荐想少噪点又想保颗粒时用)；smooth=局部平滑(更干净但可能出色块边界)；desat=全局等比去饱和；none=完全不碰色度")
-    ap.add_argument("--v4-strength", type=float, default=0.9, help="v4 色度去噪强度（默认 0.9）")
-    ap.add_argument("--v4-tau", type=float, default=5.0, help="v4 色度噪声阈值（越大越保守）")
-    ap.add_argument("--v4-beta", type=float, default=1.6, help="v4 亮度结构保护系数（越大越保护真实彩边）")
-    ap.add_argument("--v4-guide", type=int, default=16, help="v4 权重羽化半径（像素）")
-    ap.add_argument("--shadow-lift", type=float, default=0.0,
-                    help="阴影补偿（Y 通道暗部抬几级）；0=关闭（默认，2026-12-18 起：当前默认管线不再加）；-1=旧自动（启用预处理且输入均值<15 时抬 4 级）；也可直接给级数")
     ap.add_argument("--bit16", action="store_true", help="输出 16-bit PNG")
     args = ap.parse_args()
     warn_fallbacks()
-    # 新抖动模式下不再重复做旧抖动（避免双重抖动/混淆）
 
-    # 预设 → 具体参数（显式给出的参数优先）
-    if args.preprocess:
-        key = args.preprocess.lower()
-        if key not in PRESETS:
-            raise SystemExit(f"未知预设 {key}，可选：{', '.join(PRESETS)}")
-        p = PRESETS[key]
-        if args.denoise == 0.0:
-            args.denoise = p["denoise"]
-        if args.deblock == 0.0:
-            args.deblock = p["deblock"]
-        if args.prelift == 0.0:
-            args.prelift = p["prelift"]
-        if args.post == 0.0:
-            args.post = 0.0
-        if args.guided == 0.0:
-            args.guided = p["guided"]
-        if args.limit_dark == 0.0:
-            args.limit_dark = p["limit_dark"]
-
-    _pp = (args.preprocess or "").lower()
-    if _pp and _pp not in PRESETS:
-        raise SystemExit(f"未知的 --preprocess 预设：{_pp}（可选：{', '.join(PRESETS)}）")
-    v4_mode = _pp == "v4"
-    auto_mode = _pp in ("auto", "v4") or args.denoise < 0
-    use_pre = (args.denoise > 0 or args.deblock > 0 or args.prelift > 0)
-    use_post = (args.post > 0 or args.guided > 0 or args.limit_dark > 0)
-    _mode = None
+    auto_mode = (args.preprocess or "").lower() == "auto"
     if auto_mode:
-        print("[预处理] auto 场景自适应（E10）" + ("+v4（A+B 色度去噪）" if v4_mode else "") +
-              "：先估噪声/块效应，再按需降噪/去块/轻抬；暗图才做近黑限增益")
-    elif use_pre or use_post:
-        print(f"[预处理] 去块={args.deblock:g}  色度降噪={args.denoise:g}  "
-              f"暗部轻抬={args.prelift:g}  | 后处理: 引导平滑={args.guided:g}  "
-              f"近黑限增益={args.limit_dark:g}  16bit={args.bit16}")
+        print("[预处理] 最终版（统一近黑门控 Y<8 + 近黑区色度 fuse2_50）："
+              "常规输出只动色度 → 暗且增益大的 8×8 块走近黑限增益并羽化混合")
 
     ckpt = MODELS.get(args.model.lower(), args.model)
     net = get_net(ckpt)
@@ -390,29 +305,13 @@ def main():
 
         t0 = time.time()
         try:
-            # ① 输入侧预处理
-            #    auto 模式：统一先走"常规流程" pass1（不做亮度预处理）；
-            #    是否改用"抗马赛克分支" pass2，由输出侧评分（--gate-mode score）决定，不再看全图均值。
-            pre = im
-            info = None
-            _skipped = False
-            _near_black = False
-            _cn_in = 0.0
-            _dec = None
-            if auto_mode:
-                pre = im
-                _skipped = False
-                _dec = pp.auto_decision(np.asarray(im), mean_thr=args.near_black_mean)
-                _cn_in = float(_dec["chroma_noise"])
-            elif use_pre:
-                pre = Image.fromarray(pp.preprocess(
-                    np.asarray(im), denoise=args.denoise,
-                    deblock_strength=args.deblock, prelift_amount=args.prelift))
-            # ② Zero-DCE 增强（bit16 时保留 float 结果，避免再被压回 8-bit）
+            # ① Zero-DCE 增强（bit16 时保留 float 结果，避免再被压回 8-bit）
             _need_float = args.bit16
-            raw, mode = enhance_image(net, pre, args.tile, return_float=_need_float)
-            # ③ 输出侧处理
+            raw, mode = enhance_image(net, im, args.tile, return_float=_need_float)
+            # ② 输出侧处理
             if auto_mode:
+                _dec = pp.auto_decision(np.asarray(im))
+                _cn_in = float(_dec["chroma_noise"])
                 u8 = _normal_post(_to_u8(raw), im, args, pp, _cn_in)
                 _gate_src = "常规输出"
                 if args.gate_mode == "unified":
@@ -438,49 +337,11 @@ def main():
                                   + (1.0 - _w[..., None]) * u8.astype(np.float32))
                         u8 = pp.quantize8(_blend)
                     _gate_src = "统一近黑门控"
-                elif args.gate_mode == "score":
-                    _sc = pp.mosaic_score(u8, np.asarray(im),
-                                          sc_thr=args.gate_sc, flat_thr=args.gate_flat)
-                    print(f"    [gate] 均值 {_dec['mean']:5.1f} 色度噪声 {_cn_in:4.2f} | 输出暗区 "
-                          f"{_sc['dark_frac'] * 100:4.1f}%  残余色噪 {_sc['sc_dark']:.2f}  "
-                          f"平坦块 {_sc['flat_dark'] * 100:4.2f}%  → "
-                          f"{'触发抗马赛克分支' if _sc['trigger'] else '保持常规输出'}")
-                    if _sc["trigger"]:
-                        _pre2 = pp.auto_preprocess(np.asarray(im), strength=1.0)
-                        _raw2, _ = enhance_image(net, Image.fromarray(_pre2["img"]),
-                                                 args.tile, return_float=args.bit16)
-                        u8 = _near_black_post(_to_u8(_raw2), im, args, pp)
-                        _near_black = True
-                        _gate_src = "抗马赛克分支"
-                elif args.gate_mode == "mean" and _dec["mode"] == "near_black":
-                    # 旧逻辑（--gate-mode mean，消融用）：按输入平均亮度硬分流
-                    _pre2 = pp.auto_preprocess(np.asarray(im), strength=1.0)
-                    _raw2, _ = enhance_image(net, Image.fromarray(_pre2["img"]),
-                                             args.tile, return_float=args.bit16)
-                    u8 = _near_black_post(_to_u8(_raw2), im, args, pp)
-                    _near_black = True
-                    _gate_src = "抗马赛克分支(按均值)"
                 out_f = u8.astype(np.float32) / 255.0
                 out = out_f if args.bit16 else Image.fromarray(u8)
                 mode = f"{mode}, {_gate_src}"
-            elif use_post:
-                if isinstance(raw, np.ndarray) and raw.dtype != np.uint8:
-                    u8 = (np.clip(raw, 0, 1) * 255.0 + 0.5).astype(np.uint8)
-                else:
-                    u8 = np.asarray(raw).astype(np.uint8)
-                if args.guided > 0:
-                    u8 = pp.chroma_guided_smooth(u8, luma_guide=u8, radius=2, eps=1e-3,
-                                                 strength=args.guided)
-                if args.limit_dark > 0:
-                    u8 = pp.quantize8(
-                        pp.limit_dark_gain(u8, np.asarray(im), l0=3.0, l1=12.0,
-                                           gamma=args.dark_gamma, strength=args.limit_dark,
-                                           smooth_radius=args.dark_smooth),)
-                if args.post > 0:
-                    u8 = pp.post_smooth(u8, args.post)
-                out_f = u8.astype(np.float32) / 255.0
-                out = out_f if args.bit16 else Image.fromarray(u8)
             else:
+                # 纯 DCE（--preprocess none 或不写）：不做任何预处理/后处理
                 out_f = raw if isinstance(raw, np.ndarray) else np.asarray(raw, dtype=np.float32) / 255.0
                 out = raw if (args.bit16 or isinstance(raw, Image.Image)) else Image.fromarray(raw)
         except Exception as e:  # noqa: BLE001
@@ -489,17 +350,11 @@ def main():
         dt = time.time() - t0
 
         # 阴影补偿（可选，默认关闭）：旧管线用于抵消"去噪后阴影变暗"约 1~4 级；
-        # 当前默认（统一门控 + fuse2_50，不再做亮度降噪）经 A/B 验证不再需要，默认 0；
-        # --shadow-lift -1 可恢复旧自动行为（启用预处理且输入均值<15 时 Y+4），也可直接给级数。
+        # 当前默认经 A/B 验证不再需要，默认 0；--shadow-lift -1 可恢复旧自动行为（auto 且输入均值<15 时 Y+4）。
         _lift = args.shadow_lift
         if _lift < 0:
-            # 只有"启用了预处理"时才自动加暗部补偿；-m sice（纯原版）必须保持原样
-            _pre_on = auto_mode or (args.preprocess or "none").lower() != "none"
             _m = float(np.mean(np.asarray(im.convert("L"), dtype=np.float32)))
-            # 近黑分支已经做过"近黑限增益（含中性抬亮）"，再叠 +4 级会重复抬暗部 → 跳过
-            _lift = 4.0 if (_m < 15.0 and _pre_on and not _near_black) else 0.0
-        if _skipped:
-            _lift = 0.0        # 跳过改進时必须与 "-m sice" 完全一致
+            _lift = 4.0 if (_m < 15.0 and auto_mode) else 0.0
         if _lift > 0:
             if args.bit16:
                 out_f = pp.shadow_lift_float(out_f, lift=_lift)

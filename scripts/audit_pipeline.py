@@ -20,14 +20,14 @@ def ok(name, cond, info=""):
     if not cond:
         fails.append(name)
 
-print("=== 1) 常规分支：σc<0.3 必须逐像素等于 -m sice；σc≥0.3 必须变色噪下降、细节不变 ===")
+print("=== 1) 常规输出（--gate-mode off）：σc<0.3 必须逐像素等于 -m sice；σc≥0.3 必须变色噪下降、细节不变 ===")
 sys.path.insert(0, os.path.join(ROOT, "scripts"))
 from compare_preprocess import chroma_noise, luma_std8
 
 for n in ["132_2_.png", "512_0_.png", "493.png", "101_0_.png"]:
     src = os.path.join(ROOT, "demo_final_vs_base", "input", n)
     o1 = os.path.join(ROOT, "demo_audit", "base"); o2 = os.path.join(ROOT, "demo_audit", "auto")
-    run(src, o1, ["-m", "sice"]); run(src, o2, ["--preprocess", "auto"])
+    run(src, o1, ["-m", "sice"]); run(src, o2, ["--preprocess", "auto", "--gate-mode", "off"])
     f1 = os.path.join(o1, os.path.splitext(n)[0] + "_enhanced.png")
     f2 = os.path.join(o2, os.path.splitext(n)[0] + "_enhanced.png")
     if not (os.path.exists(f1) and os.path.exists(f2)):
@@ -37,7 +37,7 @@ for n in ["132_2_.png", "512_0_.png", "493.png", "101_0_.png"]:
     s = pp.chroma_light_strength(pp.estimate_chroma_noise(low))
     if s <= 0:
         same = md5(f1) == md5(f2)
-        ok(f"{n} σc={pp.estimate_chroma_noise(low):.2f} 跳过 → 与 -m sice 逐像素一致", same, "md5 不同")
+        ok(f"{n} σc={pp.estimate_chroma_noise(low):.2f} 纯色度流程 σc<0.3 → 与 -m sice 逐像素一致", same, "md5 不同")
     else:
         a = np.asarray(Image.open(f1).convert("RGB"))
         b = np.asarray(Image.open(f2).convert("RGB"))
@@ -58,9 +58,9 @@ f2 = os.path.join(d2, "_enhanced", "493_final.png")
 ok("compare 与 enhance 输出一致", os.path.exists(f1) and os.path.exists(f2) and md5(f1) == md5(f2),
    f"md5 不同或文件缺失：{os.path.exists(f1)}/{os.path.exists(f2)}")
 
-print("=== 2) 近黑图（126）必须走 near_black 且不得报错 ===")
+print("=== 2) 暗图（126）必须走统一近黑门控且不得报错 ===")
 r = run(os.path.join(ROOT, "demo_final_vs_base", "input", "126_3_.png"), os.path.join(ROOT, "demo_audit", "nb"), ["--preprocess", "auto"])
-ok("126 near_black 跑通", r.returncode == 0 and "near_black" in (r.stdout or ""), (r.stdout or "")[-200:] + (r.stderr or "")[-200:])
+ok("126 统一近黑门控跑通", r.returncode == 0 and "统一近黑门控" in (r.stdout or "") and "选中" in (r.stdout or ""), (r.stdout or "")[-250:] + (r.stderr or "")[-250:])
 
 print("=== 3) bit16 输出：应存在 *_enhanced16.png 且为 16bit ===")
 src = os.path.join(ROOT, "demo_final_vs_base", "input", "126_3_.png")

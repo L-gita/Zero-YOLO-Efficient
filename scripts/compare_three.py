@@ -135,7 +135,7 @@ def main():
                          chroma_in=m_in["chroma"], chroma_base=m_b["chroma"], chroma_final=m_f["chroma"],
                          std8_in=m_in["std8"], std8_base=m_b["std8"], std8_final=m_f["std8"],
                          jump_in=m_in["jump"], jump_base=m_b["jump"], jump_final=m_f["jump"]))
-        mode_cn = {"near_black": "近黑", "skip": "仅色度", "normal": "常规"}.get(dec["mode"], dec["mode"])
+        mode_cn = {"unified": "统一近黑门控"}.get(dec["mode"], dec["mode"])
         tiles.append(np.hstack([
             label(tile(low), f"{os.path.basename(f)}", f"输入·{mode_cn}·{m_in['chroma']}"),
             label(tile(base), "原版", f"{m_b['chroma']}"),

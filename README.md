@@ -885,3 +885,10 @@ python enhance.py 你的图.png --preprocess auto -c -o 增强结果
 - 新增图：`docs\fig_system_overview_fuse2_50.png`（系统结构流程图）、`docs\fig_fuse2_50_demo.png`（6 图 × 输入/原版/新默认）。
 - 新增脚本：`scripts\fig_fuse2_50_demo.py`、`scripts\fig_system_overview_fuse2_50.py`；实跑产物在 `demo_metrics\test_fuse2_50\`（含 bat 输出 `input\去马赛克最终版结果\`）。
 
+### 8.40 死参数/旧分支清理（2026-12-19）
+
+- 按用户要求删除**第一批**（未生效/废弃 CLI 参数与旧分支）与**第二批**（旧分支函数、死函数、`scripts\preprocess_v4.py`）：`enhance.py` 由 561 行精简为约 400 行；`scripts\preprocess.py` 只保留最终版实际用到的函数。清单与验证见 `docs\清理执行记录_20261219.md`（原清点表 `docs\待清理清单_20261219.md`）。
+- **当前可用 CLI**（其余历史章节里出现的旧参数均已删除）：`--preprocess auto|none`、`--chroma-mode light|desat|none`、`--gate-mode unified|off`、`--tile-*`、`--dark-gamma / --dark-smooth / --nb-gain-cap`、`--shadow-lift`（默认 0）、`--y-gain / --target-mean`、`--bit16`。已删：`--auto-strength`、`--near-black-mean/--near-black-mode`、`--nb-y-gain/--nb-strength/--nb-black-anchor`、`--dark-gain-cap`、`--gate-sc/--gate-flat`、`--v4-*`、`--preprocess mosaic|light|dark|strong`、`--denoise/--deblock/--prelift/--prelift-gamma/--post/--guided/--limit-dark`、`--chroma-mode smooth`、`--dehaze/--dehaze-mode`。
+- **验证（全部真实运行）**：清理前 9 图 × 10 路径 = 90 个输出存 sha256，重写后 **90/90 完全一致**；`scripts\audit_pipeline.py` 全 PASS；`scripts\verify_install.py` 通过；三个 bat 各 5/5 成功；修了"文件夹重复运行时把上次输出再增强一遍"的 bug（`enhance.py` 与 `scripts\entry.ps1` 跳过 `*_enhanced/*_compare/*结果\`）。演示图 `docs\fig_cleanup_check_20261219.png`。
+- 旧实验脚本（`e10_try.py`、`v4_*.py`、`mosaic_ablation.py`、`grain_default_test.py` 等）依赖已删函数，**不再保证可跑**（属历史实验，原代码在 git 历史里）。
+

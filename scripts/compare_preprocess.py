@@ -134,12 +134,8 @@ def main():
             _kd = os.path.join(os.path.abspath(args.out), "_enhanced")
             os.makedirs(_kd, exist_ok=True)
             Image.fromarray(np.asarray(enh2, dtype=np.uint8)).save(os.path.join(_kd, _stem + "_final.png"))
-        if args.mode == "auto" and dec["mode"] == "skip":
-            tag = "去噪版(判定=跳过,等同原版)"
-        elif args.mode == "auto":
-            tag = f"去噪版({dec['mode']})"
-        else:
-            tag = f"去噪版({args.mode})"
+        _auto_cn = "最终版(统一近黑门控)" if args.mode == "auto" else f"去噪版({args.mode})"
+        tag = _auto_cn
 
         stem = os.path.splitext(os.path.basename(f))[0]
         x0, y0, bw, bh = zoom_box(rgb)

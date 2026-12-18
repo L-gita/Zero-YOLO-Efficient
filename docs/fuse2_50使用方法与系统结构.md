@@ -62,7 +62,7 @@
 - `--preprocess none`：完全原版 DCE（等价 `1_Zero原版`）
 - `--shadow-lift -1`：旧自动阴影补偿（整图均值<15 时 Y+4），默认 0 不抬
 
-**已删除**：`--dehaze`/`--dehaze-mode`（去灰底）——2026-12-19 经复测对默认路径无益，已从代码删除；详见 `docs\待清理清单_20261219.md`。
+**已删除（2026-12-19 第一/二批）**：`--dehaze`/`--dehaze-mode`（去灰底）、`--auto-strength`、`--near-black-mean`/`--near-black-mode`、`--nb-y-gain`/`--nb-strength`/`--nb-black-anchor`、`--dark-gain-cap`、`--gate-sc`/`--gate-flat`、`--v4-*`、`--preprocess mosaic|light|dark|strong`、`--denoise/--deblock/--prelift/--post/--guided/--limit-dark`、`--chroma-mode smooth`。见 `docs\清理执行记录_20261219.md`。
 
 **输出指标口径提醒**：伪边缘 `pe_a`（色度跳变边界数）在色度恢复后会**升高**（如 493 47.6→89.1），这是定义所致（它数的是"亮度平、色度跳"），不代表画质变差；画质/可用性请看 PSNR/SSIM/LPIPS/NIQE/S、色噪/彩块与分割 mAP（见 `docs\默认档fuse2_50_核对_20261218.md`）。
 

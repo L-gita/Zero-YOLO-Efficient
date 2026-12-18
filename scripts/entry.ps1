@@ -31,6 +31,8 @@ function Collect-Files($paths) {
         if (Test-Path -LiteralPath $p -PathType Container) {
             $out += Get-ChildItem -LiteralPath $p -Recurse -File |
                     Where-Object { $_.Extension -match '^\.(jpg|jpeg|png|bmp|tif|tiff|webp)$' } |
+                    Where-Object { $_.BaseName -notmatch '(_enhanced16|_enhanced|_compare)$' } |
+                    Where-Object { $_.DirectoryName -notmatch '(结果$|\\enhanced$)' } |
                     ForEach-Object { $_.FullName }
         } elseif (Test-Path -LiteralPath $p) {
             $out += (Resolve-Path -LiteralPath $p).Path
