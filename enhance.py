@@ -309,11 +309,6 @@ def main():
                     help="近黑分支黑点重锚（0=关；3~8 灰阶）：把中性抬亮的灰底压掉，减少画面发灰")
     ap.add_argument("--nb-strength", choices=["auto", "fixed"], default="fixed",
                     help="近黑分支强度：fixed=固定 1.0（默认，配合 replace 最优）；auto=按输入色度噪声自适应（cap 实验档用）")
-    ap.add_argument("--dehaze-mode", default="knee", choices=["knee", "subtract", "rescale"],
-                    help="去灰底方式：subtract 只扣灰位（画面变暗，可再用 --target-mean 提亮）；"
-                         "rescale 扣完重拉到 0~255（更亮，强档易过曝）")
-    ap.add_argument("--dehaze", type=float, default=0.0,
-                    help="去掉灰底/灰蒙感（0=关；0.6~1.0 推荐）= 按 Y 的 p5 灰位扣除并重拉到 0~255，只动亮度")
     ap.add_argument("--y-gain", type=float, default=1.0,
                     help="输出亮度增益（Y 通道 gamma 提亮，>1 提亮、高光不削；默认 1.0 不动）")
     ap.add_argument("--target-mean", type=float, default=0.0,
@@ -512,18 +507,6 @@ def main():
             else:
                 _u8 = np.asarray(out if isinstance(out, Image.Image) else out, dtype=np.uint8)
                 out = Image.fromarray(pp.shadow_lift(_u8, lift=_lift))
-        # 去灰底（默认关闭）：先把 Y 的 p5 灰位扣掉并重拉到 0~255，再谈提亮
-        if args.dehaze > 0:
-            if args.bit16:
-                _u8 = np.clip(np.asarray(out_f, np.float32), 0.0, 1.0)
-                _u8 = (np.clip(_u8, 0, 1) * 255.0 + 0.5).astype(np.uint8)
-            else:
-                _u8 = np.asarray(out if isinstance(out, Image.Image) else out, dtype=np.uint8)
-            _u8 = pp.black_point_clamp_u8(_u8, strength=args.dehaze,
-                                        mode=args.dehaze_mode)
-            out = Image.fromarray(_u8)
-            if args.bit16:
-                out_f = _u8.astype(np.float32) / 255.0
         # 亮度微调（默认关闭）：--target-mean 先拉均值，--y-gain 再乘增益（Y gamma，高光不削）
         if args.target_mean > 0 or abs(args.y_gain - 1.0) > 1e-3:
             if args.bit16:

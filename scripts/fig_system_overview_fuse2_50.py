@@ -60,7 +60,7 @@ def main():
         "⑤ 近黑限增益 ldg（仅选中块）\n\n· 中性抬亮：γ=0.45（Y<2 全替换，2~8 线性羽化，>8 不动）\n· 增益上限 8×（BT.601 Y′，防噪声放大）\n· 近黑区色度 fuse2_50（默认）：\n    g = clip(lifted/(x·255), 0, 12)\n    amp = 0.5·clip(g, 0, 2.0) + 0.5·0.5\n    C_out = 128 + amp·(C_in输入 − 128)\n· strength 0.80 · smooth_radius 8", fs=9.8, bold=False)
     # 6 收尾
     box(ax, 55.5, 45.0, 22.0, 12.0, C_GRAY, "#777",
-        "⑥ 收尾（全图）\n\n· 阴影补偿：已移除（--shadow-lift 默认 0，关闭）\n· 可选开关（默认关）：--dehaze / --y-gain / --target-mean / --shadow-lift\n· 输出 8-bit（或 --bit16）", fs=10.0)
+        "⑥ 收尾（全图）\n\n· 阴影补偿：已移除（--shadow-lift 默认 0，关闭）\n· 可选开关（默认关）：--y-gain / --target-mean / --shadow-lift\n· 输出 8-bit（或 --bit16）", fs=10.0)
     # 7 输出/下游
     box(ax, 82.0, 44.0, 15.0, 13.0, C_BLUE, EDGE_B,
         "⑦ 输出\n\nxxx_enhanced.png\n+ xxx_compare.png\n\n→ 指标计算器\n→ 识别 / 分割 / 抓取", fs=10.8, bold=True)

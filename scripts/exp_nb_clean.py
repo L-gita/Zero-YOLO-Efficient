@@ -1,5 +1,5 @@
 # -*- coding: utf-8 -*-
-r"""近黑"干净输入"方案实验：减少平滑（light/off）+ 去灰底（dehaze）。
+r"""近黑"干净输入"方案实验：减少平滑（light/off）。（原 dehaze 变体已于 2026-12-19 随 --dehaze 删除）
 
 用法: python scripts\exp_nb_clean.py
 输出: demo_metrics\nb_clean\{nb_clean_metrics.csv,.md} + docs\fig_nb_clean_*.png
@@ -27,10 +27,6 @@ VARIANTS = {
     "replace": ["-m", "sice", "--preprocess", "auto"],
     "light": ["-m", "sice", "--preprocess", "auto", "--near-black-mode", "light"],
     "off": ["-m", "sice", "--preprocess", "auto", "--near-black-mode", "off"],
-    "replace_dh": ["-m", "sice", "--preprocess", "auto", "--dehaze", "0.6"],
-    "light_dh": ["-m", "sice", "--preprocess", "auto", "--near-black-mode", "light", "--dehaze", "0.6"],
-    "off_dh": ["-m", "sice", "--preprocess", "auto", "--near-black-mode", "off", "--dehaze", "0.6"],
-    "replace_dhg": ["-m", "sice", "--preprocess", "auto", "--dehaze", "0.6", "--y-gain", "1.15"],
 }
 
 

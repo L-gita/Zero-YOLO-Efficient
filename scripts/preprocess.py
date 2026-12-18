@@ -413,37 +413,6 @@ def limit_dark_gain_cap(enh, low, l0=3.0, l1=12.0, gain_cap=6.0, strength=0.80,
     return np.clip(out, 0.0, 255.0)
 
 
-def black_point_clamp_u8(img_u8, strength=1.0, pct=5.0, rescale=True, mode="rescale"):
-    """压掉"灰底"（haze/灰蒙感）：把 Y 的低端灰位扣回去。
-
-    rescale=True ：扣完再按 p99.5 重拉到 0~255（对比度回来，但整体变亮，强档易过曝）；
-    rescale=False：只做减法，画面整体变暗但灰底消失（之后可用 --target-mean 提亮）。
-    strength: 0=不动；1=把 pct 分位的灰底完全减掉。只动 Y，色度不变。
-    """
-    arr = np.ascontiguousarray(np.asarray(img_u8, np.uint8))
-    st = float(max(0.0, min(1.0, strength)))
-    if st <= 0:
-        return arr
-    ycc = cv2.cvtColor(arr, cv2.COLOR_RGB2YCrCb)
-    y = ycc[..., 0].astype(np.float32)
-    lo = float(np.percentile(y, float(pct))) * st
-    if lo <= 0.5:
-        return arr
-    if mode == "knee":
-        # 软膝减灰：暗部多减、亮部少减，保持中间调亮度（不整体压暗）
-        y2 = np.clip(y - lo * (1.0 - y / 255.0), 0.0, 255.0)
-    elif mode == "subtract":
-        y2 = np.clip(y - lo, 0.0, 255.0)
-    else:
-        hi = float(np.percentile(y, 99.5))
-        if hi - lo < 20.0:          # 对比度太低时退化为"只减灰底"
-            hi = 255.0
-        y2 = np.clip((y - lo) * (255.0 / max(hi - lo, 1e-3)), 0.0, 255.0)
-    ycc = ycc.copy()
-    ycc[..., 0] = np.clip(y2, 0, 255).astype(np.uint8)
-    return cv2.cvtColor(ycc, cv2.COLOR_YCrCb2RGB)
-
-
 def y_gamma_u8(img_u8, gamma):
     """只对 Y 通道做 gamma（gamma<1 变亮、>1 变暗），色度不动。
 
