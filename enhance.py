@@ -248,6 +248,7 @@ def main():
     ap.add_argument("--tile-dark-thr", type=float, default=8.0, help="统一门控的暗像素阈值 Y（默认 8.0）")
     ap.add_argument("--tile-dark-frac", type=float, default=0.80, help="块内暗像素占比阈值（默认 0.80）")
     ap.add_argument("--tile-gain-thr", type=float, default=8.0, help="块内暗区平均增益阈值（默认 8.0×）")
+    ap.add_argument("--tile-feather", type=float, default=0.25, help="门控块掩码羽化强度（0=硬切换，越大过渡越宽；默认 0.25）")
     ap.add_argument("--tile-l0", type=float, default=2.0, help="ldg 完全替换的亮度上界 l0（默认 2.0）")
     ap.add_argument("--tile-l1", type=float, default=8.0, help="ldg 羽化到不动的亮度上界 l1（默认 8.0）")
     ap.add_argument("--tile-strength", type=float, default=0.80, help="ldg 混合强度（默认 0.80）")
@@ -321,7 +322,7 @@ def main():
                     _w, _wi = pp.tile_gate_mask(
                         _y_in, _y_dce, grid=args.tile_gate_grid,
                         dark_thr=args.tile_dark_thr, dark_frac=args.tile_dark_frac,
-                        gain_thr=args.tile_gain_thr, feather=0.25)
+                        gain_thr=args.tile_gain_thr, feather=args.tile_feather)
                     print(f"    [统一门控] Y<{args.tile_dark_thr:g} 增益>{args.tile_gain_thr:g}×："
                           f"选中 {_wi['n_tiles_selected']}/{_wi['n_tiles_total']} 块"
                           f"（{_wi['sel_area_ratio'] * 100:4.1f}% 面积）| 近黑区色度={args.tile_chroma_mode}"
