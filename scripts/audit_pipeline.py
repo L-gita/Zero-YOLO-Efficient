@@ -20,9 +20,10 @@ def ok(name, cond, info=""):
     if not cond:
         fails.append(name)
 
-print("=== 1) 常规输出（--gate-mode off）：σc<0.3 必须逐像素等于 -m sice；σc≥0.3 必须变色噪下降、细节不变 ===")
+print("=== 1) 常规输出（--gate-mode off）：ΔE00 色噪<0.28 必须逐像素等于 -m sice；≥0.28 必须色噪下降、细节不变 ===")
 sys.path.insert(0, os.path.join(ROOT, "scripts"))
-from compare_preprocess import chroma_noise, luma_std8
+from compare_preprocess import luma_std8
+import metrics_lib as ML
 
 for n in ["132_2_.png", "512_0_.png", "493.png", "101_0_.png"]:
     src = os.path.join(ROOT, "demo_final_vs_base", "input", n)
@@ -34,16 +35,17 @@ for n in ["132_2_.png", "512_0_.png", "493.png", "101_0_.png"]:
         ok(f"{n} 输出文件存在", False, "缺文件")
         continue
     low = np.asarray(Image.open(src).convert("RGB"))
-    s = pp.chroma_light_strength(pp.estimate_chroma_noise(low))
+    de = pp.estimate_chroma_noise(low)          # ΔE00（CIEDE2000）口径
+    s = pp.chroma_light_strength(de)
     if s <= 0:
         same = md5(f1) == md5(f2)
-        ok(f"{n} σc={pp.estimate_chroma_noise(low):.2f} 纯色度流程 σc<0.3 → 与 -m sice 逐像素一致", same, "md5 不同")
+        ok(f"{n} ΔE00={de:.2f} 纯色度流程 ΔE00<0.28 → 与 -m sice 逐像素一致", same, "md5 不同")
     else:
         a = np.asarray(Image.open(f1).convert("RGB"))
         b = np.asarray(Image.open(f2).convert("RGB"))
-        d_cn = chroma_noise(b) - chroma_noise(a)
+        d_cn = ML.chroma_noise_deltaE(b) - ML.chroma_noise_deltaE(a)
         d_det = abs(luma_std8(b) - luma_std8(a))
-        ok(f"{n} σc={pp.estimate_chroma_noise(low):.2f} s={s:.2f} → 色噪下降({d_cn:+.2f})且细节不变({d_det:.2f})",
+        ok(f"{n} ΔE00={de:.2f} s={s:.2f} → 色噪ΔE00 下降({d_cn:+.2f})且细节不变({d_det:.2f})",
            d_cn <= 0.01 and d_det < 0.6, f"d_cn={d_cn:+.2f} d_det={d_det:.2f}")
 
 print("=== 1b) 对比工具输出必须与 enhance.py 逐像素一致（历史上出过“两套管线”bug）===")

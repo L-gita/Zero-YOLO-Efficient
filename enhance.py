@@ -17,7 +17,7 @@ r"""用 Zero-DCE 增强自己的照片（最终版 = --preprocess auto）。
                           → 选中块做近黑限增益（中性抬亮 γ=0.45、增益上限 8×、近黑区色度 fuse2_50）→ 与常规输出按块权重混合
     --preprocess none     不对结果做任何预处理/后处理（纯 DCE 输出；不写 --preprocess 时的默认行为）
     --gate-mode off       走常规输出，不做统一近黑门控（消融用）
-    --chroma-mode light   （默认）常规输出的色度平滑方式：light=按输入色度噪声分段平滑；desat=全局去饱和；none=不碰色度
+    --chroma-mode light   （默认）常规输出的色度平滑方式：light=按输入色度噪声 ΔE00（CIEDE2000）分档平滑；desat=全局去饱和；none=不碰色度
     --shadow-lift 0       暗部补偿（0=关，默认；-1=旧自动：仅 --preprocess auto 且输入均值<15 时 Y+4；或直接给级数）
     --y-gain 1.0 / --target-mean 0   输出亮度微调（默认不动；高光不削）
     --nb-gain-cap 8.0     近黑中性抬亮的倍率上限（out/in；0=不限）
@@ -213,7 +213,7 @@ def _to_u8(raw):
 
 def _normal_post(u8, im, args, pp, cn_in):
     """常规流程的输出侧：只对色度做轻度平滑（不动亮度/纹理）。
-    light=按输入色度噪声分段平滑（最终版默认）；desat=全局去饱和（消融）；none=不碰色度（消融）。"""
+    light=按输入色度噪声 ΔE00（CIEDE2000）分档平滑（最终版默认）；desat=全局去饱和（消融）；none=不碰色度（消融）。"""
     if args.chroma_mode == "light":
         _s = float(pp.chroma_light_strength(cn_in))
         if _s > 0:
@@ -241,7 +241,7 @@ def main():
     ap.add_argument("--preprocess", choices=["auto", "none"], default=None,
                     help="auto=最终版（常规输出 + 统一近黑门控）；none/不写=纯 DCE 输出（无预处理/后处理）")
     ap.add_argument("--chroma-mode", choices=["light", "desat", "none"], default="light",
-                    help="常规输出的色度处理：light=按色度噪声分段平滑（默认）；desat=全局去饱和；none=不碰色度")
+                    help="常规输出的色度处理：light=按色度噪声 ΔE00（CIEDE2000）分档平滑（默认）；desat=全局去饱和；none=不碰色度")
     ap.add_argument("--gate-mode", choices=["unified", "off"], default="unified",
                     help="统一近黑门控：unified=默认（8×8 块级：Y<8 且 增益>8×）；off=只做常规输出")
     ap.add_argument("--tile-gate-grid", type=int, default=8, help="统一门控分块数（grid×grid，默认 8）")

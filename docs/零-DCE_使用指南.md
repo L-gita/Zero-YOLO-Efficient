@@ -349,3 +349,9 @@ python C:\Users\12983\Documents\repro\enhance.py 照片.jpg -m sice -c
 - 删除了未生效/废弃参数与旧分支：`--auto-strength`、`--near-black-*`、`--nb-y-gain/--nb-strength/--nb-black-anchor`、`--dark-gain-cap`、`--gate-sc/--gate-flat`、`--v4-*`、`--preprocess mosaic|light|dark|strong`、`--denoise/--deblock/--prelift/--post/--guided/--limit-dark`、`--chroma-mode smooth`、`--dehaze`（详见 `docs\清理执行记录_20261219.md`）。
 - 当前默认不变：`3_去马赛克最终版.bat` = `--preprocess auto`（统一近黑门控 Y<8 + 近黑区色度 fuse2_50；阴影补偿默认 0）；重构前后 90 个输出 sha256 完全一致。
 - 三个 bat、`enhance.py`、`指标计算器.bat` 都验证可用；旧实验脚本不再保证可跑。
+
+### 17. 2026-12-19 色噪口径切到 CIEDE2000（ΔE00）
+
+- 色噪主口径改为 **ΔE00（CIEDE2000，1.0≈JND）**：`chroma_noise_deltaE`；`estimate_chroma_noise()` 返回 ΔE00；强度分档阈值 **0.28 / 0.52 / 0.60**（由旧灰阶 0.3/0.6/1.0 标定换算，同档率 66.3%）。
+- 影响：eval15 最终版 ΔE00 色噪 1.595→1.372、SSIM +0.010；LIME 0.871→0.932、DICM 0.603→0.617（感知标准下暗图多升档、亮图多降档）。
+- 指标计算器报告里 ΔE00 是主表，旧“灰阶口径”表仅作历史对照；详见 `docs\色度噪声_CIEDE2000口径与色度平滑说明.md`。

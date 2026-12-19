@@ -928,3 +928,13 @@ python enhance.py 你的图.png --preprocess auto -c -o 增强结果
 - 新增两项文献：SCI 14.78/0.525（P-PatchDiff Table 2）、Zero-DCE++ 15.34/0.573（IET ipr2.70059）。
 - 附加指标（最终版 vs 官方原版，eval15）：LPIPS 0.348 vs 0.335（官方略好）、GMSD 0.092 vs 0.076（官方略好）、VIF 0.474 vs 0.477（持平）、NIQE 7.67 vs 7.77、BRISQUE 23.9 vs 27.4、PI 4.35 vs 4.46（最终版好）；LIME（10 张）NIQE 3.845 vs 3.771；DICM（64 张）NIQE 3.671 vs 3.845。
 - 文档：`docs\对比实验A_文献值对比_20261219.md`；图：`docs\fig_lit_compare_LOL.png`；原始数据 `demo_metrics\_bench_lit\`（不入 git）。
+
+### 8.45 色噪口径全面切到 CIEDE2000（ΔE00）+ 强度分档换算（2026-12-19）
+
+- 用户要求：所有色噪口径改用常用标准（CIEDE2000，CIE 142:2001 / Sharma 2005），不再用自定义“灰阶口径”；平滑强度分档按换算后的标准判定。
+- 代码：`preprocess.estimate_chroma_noise()` 改返回 ΔE00（`metrics_lib.chroma_noise_deltaE`）；`preprocess.chroma_light_strength()` 阈值由 0.3/0.6/1.0（灰阶）换算为 **ΔE00 0.28/0.52/0.60**；`metrics_lib.measure_all` 加 `chroma_noise_deltae`；`image_metrics.py` 报告新增“色度噪声 ΔE00（标准口径）”主表，旧表标历史对照；`audit_pipeline.py` 第 1 步改用 ΔE00 判定；自检脚本加入“ΔE00 色噪<0.28 → 与 -m sice 逐像素一致”。
+- 换算标定（`scripts\calib_chroma_noise_deltae.py` → `demo_metrics\_chroma_calib\calib.json`，288 张）：old mean 0.737 / new mean 0.481，Pearson r=0.730，拟合 new=0.296·old+0.263；网格搜索最优三阈值 **0.280/0.520/0.600**（逐图同档率 66.3%；等分位 0.306/0.453/0.618 → 59.7%；线性拟合 0.352/0.441/0.559 → 更低）；288 张中 105 张档位变化（升 26、降 79），强度 |Δ| 平均 0.114。旧档在新尺度的分布：tier1 中位 0.186 / tier2 0.422 / tier3 0.594 / tier4 0.649（重叠明显，无精确一一对应）。
+- 分档/强度新公式：`ΔE00<0.28→0`；`0.28~0.52→0.15+0.25(ΔE00−0.28)`；`0.52~0.60→0.30+2.5(ΔE00−0.52)`；`≥0.60→0.70`。
+- 切换影响（`scripts\verify_deltae_switch.py` → `demo_metrics\_deltae_switch\switch_metrics.csv`）：eval15 ΔE00 1.595→**1.372**（−14.0%）、SSIM(RGB) 0.6162→**0.6259**、PSNR(Y) 不变 16.580；LIME ΔE00 0.871→0.932（+7.0%）；DICM 0.603→0.617（+2.3%）。原因：ΔE00 是感知尺度、暗部差异更敏感 → 暗图（eval15）多升档（更强平滑），LIME/DICM 多降档（更轻平滑）。
+- ΔE00 复测表（新默认）：eval15 输入 0.792 / 官方 2.476 / 最终 1.372 / GT 1.156；LIME 0.568/1.087/0.932；DICM 0.506/0.673/0.617（`docs\deltae_chroma_noise_20261219.txt`）。
+- 文档：`docs\色度噪声_CIEDE2000口径与色度平滑说明.md` 新增 §5（换算/影响/平坦区/CbCr 公式）；`docs\指标定义与算法.md` §2/§13/§15/§16/§25 同步。`--self-test` 自检与 `audit_pipeline.py` 全部 PASS。

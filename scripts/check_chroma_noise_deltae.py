@@ -41,7 +41,7 @@ def ev15():
     groups = {
         "低照输入": [os.path.join(low_d, s + ".png") for s in stems],
         "原版(官方权重)": [os.path.join(ROOT, "demo_metrics", "_bench_lit", "ev15", "official", s + "_enhanced.png") for s in stems],
-        "最终版(fuse2_50)": [os.path.join(ROOT, "demo_metrics", "_bench_lit", "ev15", "final", s + "_enhanced.png") for s in stems],
+        "最终版(fuse2_50·ΔE00分档)": [os.path.join(ROOT, "demo_metrics", "_deltae_switch", "ev15", s + "_enhanced.png") for s in stems],
         "正常光 GT": [os.path.join(high_d, s + ".png") for s in stems],
     }
     return ("eval15", stems, groups)
@@ -53,7 +53,7 @@ def pair_ds(name: str, low_dir: str, out_dir: str, ext: str, out_ext: str = "png
     groups = {
         "低照输入": [p for p in low_files],
         "原版(官方权重)": [os.path.join(out_dir, "official", s + "_enhanced." + out_ext) for s in stems],
-        "最终版(fuse2_50)": [os.path.join(out_dir, "final", s + "_enhanced." + out_ext) for s in stems],
+        "最终版(fuse2_50·ΔE00分档)": [os.path.join(ROOT, "demo_metrics", "_deltae_switch", name.lower(), s + "_enhanced." + out_ext) for s in stems],
     }
     return (name, stems, groups)
 

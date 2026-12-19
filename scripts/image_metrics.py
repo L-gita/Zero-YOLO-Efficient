@@ -41,8 +41,9 @@ METRIC_DOC = [
     ("contrast", "灰度标准差"),
     ("saturation", "HSV 中 S 通道均值（0~255）"),
     ("luma_noise_flat", "平坦区 |Y−Gauss(Y,σ=1.5)| 均值；平坦区=|Sobel|<20，像素<100 时退化为全图并在报告标注"),
-    ("chroma_noise_flat", "平坦区 max(|Cb−hf|,|Cr−hf|) 均值"),
-    ("chroma_noise_global", "全图 Cb/Cr 高频残差 std 均值（不依赖掩码，便于跨图比较）"),
+    ("chroma_noise_flat", "（旧灰阶口径，历史对照）平坦区 max(|Cb−hf|,|Cr−hf|) 均值"),
+    ("chroma_noise_global", "（旧灰阶口径，历史对照）全图 Cb/Cr 高频残差 std 均值"),
+    ("chroma_noise_deltae", "**色噪主口径（2026-12-19 起）**：CIEDE2000（CIE 142:2001）感知色噪，平坦区 ΔE00(像素, σ=1.5 模糊) 的标准差；ΔE00≈1 为刚可察觉差（JND）"),
     ("detail_std8", "灰度 8×8 块内 std 的均值（与本项目报告里的“细节 std8”同口径）"),
     ("detail_std3", "3×3 邻域 std 均值（另一套口径，勿与 std8 混用）"),
     ("blockiness", "8 列/行网格边界 |ΔY| ÷ 非边界 |ΔY|；1.0=无块效应，>1.03 视为有 JPEG 块"),
@@ -263,9 +264,11 @@ def write_report(out_dir, images, rows, logs, fails, with_base, gt_map, command)
         lines.extend([head, sep] + rows_t + [""])
 
     table("亮度（0~255，越高越亮）", "in_brightness", "out_brightness", "base_brightness" if with_base else None)
-    table("色度噪声（平坦区，越低越干净）", "in_chroma_noise_flat", "out_chroma_noise_flat",
+    table("色度噪声 ΔE00（CIEDE2000 标准口径，越低越干净；1.0≈JND）", "in_chroma_noise_deltae", "out_chroma_noise_deltae",
+          "base_chroma_noise_deltae" if with_base else None)
+    table("色度噪声（旧灰阶口径·历史对照，越低越干净）", "in_chroma_noise_flat", "out_chroma_noise_flat",
           "base_chroma_noise_flat" if with_base else None)
-    table("色度噪声（全图，越低越干净）", "in_chroma_noise_global", "out_chroma_noise_global",
+    table("色度噪声（旧灰阶口径·全图，历史对照）", "in_chroma_noise_global", "out_chroma_noise_global",
           "base_chroma_noise_global" if with_base else None)
     table("平坦区亮度噪声（越低越干净）", "in_luma_noise_flat", "out_luma_noise_flat",
           "base_luma_noise_flat" if with_base else None)
@@ -316,32 +319,32 @@ def self_test():
     ok, fails = M.self_test(verbose=True)
     print("== 2) 管线一致性自检 ==")
     tmp = tempfile.mkdtemp(prefix="st_")
-    # 近黑图：应当 near_black，且输出 != 输入
+    # 暗图：统一近黑门控必须触发（选中块>0），且输出 != 输入
     dark = np.full((96, 160, 3), 2, np.uint8)
-    dark[20:40, 20:60] = 7      # 小块稍亮，整体均值仍 < 5（才会进入近黑分支）
+    dark[20:40, 20:60] = 7      # 小块稍亮，多数像素极暗
     dark[60:76, 100:130] = 4
     dpath = os.path.join(tmp, "dark.png")
     Image.fromarray(dark).save(dpath)
     fp, log = run_enhance(dpath, os.path.join(tmp, "d"))
     fin = imread_rgb(fp)
     mean_dark = float(np.mean(dark.astype(np.float32)))
-    near = ("near_black" in log) if mean_dark < 5.0 else ("normal" in log or "skip" in log)
-    print(f"      （测试图均值 {mean_dark:.2f}，期望分支 {'near_black' if mean_dark < 5.0 else 'normal/skip'}）")
+    near = ("统一门控" in log) and ("选中" in log)
+    print(f"      （测试图均值 {mean_dark:.2f}，期望：统一近黑门控选中块>0）")
     changed = md5(fp) != md5(dpath)
-    print(f"  [{'PASS' if near else 'FAIL'}] 近黑图走 near_black 分支")
-    print(f"  [{'PASS' if changed else 'FAIL'}] 近黑图输出与输入不同（确实做了处理）")
+    print(f"  [{'PASS' if near else 'FAIL'}] 暗图走统一近黑门控（选中块>0）")
+    print(f"  [{'PASS' if changed else 'FAIL'}] 暗图输出与输入不同（确实做了处理）")
     if not near:
-        fails.append("近黑图未走 near_black")
+        fails.append("暗图未走统一近黑门控")
     if not changed:
-        fails.append("近黑图输出与输入相同")
-    # 亮而平坦的图：应当 skip（色度噪声极低），且输出与 -m sice 逐像素一致
-    bright = np.full((96, 160, 3), 128, np.uint8)   # 完全干净（色度噪声≈0）才会走 skip
+        fails.append("暗图输出与输入相同")
+    # 亮而平坦的图：统一近黑门控不选中任何块，且色度噪声≈0 时输出与 -m sice 逐像素一致
+    bright = np.full((96, 160, 3), 128, np.uint8)
     bpath = os.path.join(tmp, "bright.png")
     Image.fromarray(bright).save(bpath)
     fp_auto, log2 = run_enhance(bpath, os.path.join(tmp, "ba"))
     fp_base, _ = run_enhance(bpath, os.path.join(tmp, "bb"), preset=None, extra=("-m", "sice"))
     same = md5(fp_auto) == md5(fp_base)
-    print(f"  [{'PASS' if 'normal' in log2 or 'skip' in log2 else 'FAIL'}] 亮图判定为常规/跳过分支")
+    print(f"  [{'PASS' if '统一门控' in log2 else 'FAIL'}] 亮图走统一近黑门控（未选中任何块）")
     print(f"  [{'PASS' if same else 'FAIL'}] 色度干净时最终版 == 原版基线（md5 一致）")
     if not same:
         fails.append("色度干净图的最终版与原版基线不一致")

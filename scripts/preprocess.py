@@ -199,21 +199,28 @@ def tile_gate_mask(y_in, y_dce, grid=8, dark_thr=8.0, dark_frac=0.80,
 # 常规输出：平坦区色度平滑 + 幅度还原（只动色度，Y 不动）
 # ----------------------------------------------------------------------------
 def chroma_light_strength(chroma_noise):
-    """常规输出的色度轻度平滑强度（分段，按输入色度噪声 σc）。
+    """常规输出的色度轻度平滑强度（按 CIEDE2000 口径的色度噪声 ΔE00 分档；2026-12-19 起）。
 
-    σc < 0.3          → 0（跳过，输出等同原版）
-    0.3 ≤ σc < 0.6    → 0.35·σc（下限 0.15；101/147/12 这类，保持现状）
-    0.6 ≤ σc < 1.0    → 0.5·σc （493=0.74、665=0.94 → 0.37/0.47）
-    σc ≥ 1.0          → 0.7·σc，上限 0.7（778=1.13 → 0.70）
+    旧口径（灰阶，Cb/Cr 高频残差 std，0~255）阈值 0.3/0.6/1.0 → 新口径 ΔE00 阈值
+    **0.28 / 0.52 / 0.60**（标定：288 张图 old↔new Pearson r=0.73，拟合 new=0.296·old+0.263；
+    网格搜索三阈值使"旧分档 vs 新分档"逐图一致率最大 = 66.3%，最优阈值 0.280/0.520/0.600；
+    另两组参考：等分位换算 0.306/0.453/0.618（一致率 59.7%）、线性拟合 0.352/0.441/0.559。
+    详见 docs\色度噪声_CIEDE2000口径与色度平滑说明.md §5 与 scripts\calib_chroma_noise_deltae.py）。
+
+    强度形状沿用旧分档（旧：0.15~0.21 / 0.30~0.50 / 0.70），在新阈值处保持同值：
+      ΔE00 < 0.28           → 0（跳过，输出等同原版）
+      0.28 ≤ ΔE00 < 0.52    → 0.15 + 0.25·(ΔE00−0.28)    （0.15 ~ 0.21，对应旧 0.3~0.6）
+      0.52 ≤ ΔE00 < 0.60    → 0.30 + 2.50·(ΔE00−0.52)    （0.30 ~ 0.50，对应旧 0.6~1.0）
+      ΔE00 ≥ 0.60           → 0.70                         （对应旧 ≥1.0）
     """
-    cn = float(chroma_noise)
-    if cn < 0.3:
+    de = float(chroma_noise)
+    if de < 0.28:
         return 0.0
-    if cn < 0.6:
-        return float(max(0.15, 0.35 * cn))
-    if cn < 1.0:
-        return float(0.5 * cn)
-    return float(min(0.7, 0.7 * cn))
+    if de < 0.52:
+        return float(0.15 + 0.25 * (de - 0.28))
+    if de < 0.60:
+        return float(0.30 + 2.50 * (de - 0.52))
+    return 0.70
 
 
 def estimate_noise(rgb):
@@ -266,17 +273,17 @@ def chroma_denoise_flat(img_rgb, low, sigma, strength=1.0, target_amp=None,
 
 
 def estimate_chroma_noise(img_rgb):
-    """估计色度噪声强度（0~255 单位，Cb/Cr 减高斯(σ=1.5) 的高频残差 std 的均值）。
+    """估计输入图的色度噪声（2026-12-19 起：CIE 142:2001 / CIEDE2000 口径，单位 ΔE00）。
 
-    用于常规输出的色度平滑强度分段（chroma_light_strength）。注意：这是"色度抖动"指标，
-    单位是 0~255 色度灰阶；与 MSE/SSIM 等不是一路，详见 docs/指标定义与算法.md §16。
+    定义：sRGB→CIELAB（D65）；每个像素算它与 GaussianBlur(σ=1.5) 的感知色差 ΔE00；
+    在亮度平坦区（5×5 内 Y 极差 ≤20）上取标准差。ΔE00≈1 为刚可察觉差（JND）。
+    实现/校验见 metrics_lib.chroma_noise_deltaE / self_test_ciede2000；
+    用于 chroma_light_strength 的强度分档（阈值 0.28 / 0.53 / 0.70）。
+    （旧灰阶口径 = Cb/Cr 高频残差 std，0~255；仅保留在 metrics_lib.chroma_noise_global
+     供历史报告对照，不再参与判定。）
     """
-    ycc = cv2.cvtColor(np.asarray(img_rgb, dtype=np.float32), cv2.COLOR_RGB2YCrCb)
-    vals = []
-    for c in (1, 2):
-        ch = ycc[..., c]
-        vals.append(float(np.std(ch - cv2.GaussianBlur(ch, (0, 0), 1.5))))
-    return float(np.mean(vals))
+    import metrics_lib as _ML
+    return float(_ML.chroma_noise_deltaE(np.asarray(img_rgb, dtype=np.uint8)))
 
 
 # ----------------------------------------------------------------------------
@@ -377,7 +384,7 @@ def save_16bit(img_float01, path):
 # 统计兼容（旧对比脚本用）
 # ----------------------------------------------------------------------------
 def auto_decision(img_rgb, mean=None, chroma_noise=None):
-    """返回 dict(mean, chroma_noise, mode="unified")。
+    """返回 dict(mean, chroma_noise, mode="unified")；chroma_noise 为 ΔE00 口径（CIEDE2000）。
 
     2026-12-19 起最终版不再按整图做二选一（"分段"）：所有图先得常规输出，再由
     `tile_gate_mask` 对"暗且增益大"的 8×8 块做近黑限增益；所以这里只提供统计量，

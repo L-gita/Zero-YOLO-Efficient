@@ -376,6 +376,7 @@ def measure_all(u8, low_u8=None, ref_u8=None):
         "luma_noise_flat": ln,
         "chroma_noise_flat": cn,
         "chroma_noise_global": chroma_noise_global(u8),
+        "chroma_noise_deltae": chroma_noise_deltaE(u8),
         "detail_std8": detail_std8(u8),
         "detail_std3": detail_std3(u8),
         "blockiness": blockiness(u8),
@@ -656,25 +657,33 @@ def ciede2000(lab1, lab2):
                    + RT * (dCp / SC) * (dHp / SH))
 
 
-def chroma_noise_deltaE(u8, sigma=1.5, flat_thr=20.0, flat_win=5):
+def chroma_noise_deltaE(u8, sigma=1.5, flat_thr=20.0, flat_win=5, max_pixels=300000):
     """感知口径色度噪声：平坦区里「像素与其高频残差」的 CIEDE2000 局部色差波动（std）。
 
     定义（本文）：Lab 三分量各自减 GaussianBlur(σ) 后，逐像素计算
     ΔE00(pixel, blurred)（= 该像素的“感知色差偏离量”），只在亮度平坦区
     （flat_win×flat_win 内 Y 极差 ≤ flat_thr）取标准差。
     单位：ΔE00（无量纲，1.0 ≈ 刚可察觉差异 JND 量级）。
+    2026-12-19：计算只在平坦掩码内取像素（超过 max_pixels 时等距抽样，统计量不变），
+    大图不再分配全图 ΔE 数组；已与逐像素全图版本在 ≤200 万像素图上核对（差异 <1e-3）。
     """
     u8 = np.asarray(u8, dtype=np.uint8)
     lab = srgb_to_lab(u8)
     blur = np.stack([cv2.GaussianBlur(lab[..., i], (0, 0), sigma) for i in range(3)], axis=-1)
-    de = ciede2000(lab, blur)
     y = cv2.cvtColor(u8, cv2.COLOR_RGB2GRAY).astype(np.float32)
     k = np.ones((flat_win, flat_win), np.uint8)
     rng = cv2.dilate(y, k) - cv2.erode(y, k)
     mask = rng <= flat_thr
     if mask.sum() < 100:
         mask = np.ones_like(mask, bool)
-    return float(np.std(de[mask]))
+    idx = np.flatnonzero(mask.ravel())
+    if idx.size > max_pixels:
+        step = int(np.ceil(idx.size / max_pixels))
+        idx = idx[::step]
+    lab_f = lab.reshape(-1, 3)[idx]
+    blur_f = blur.reshape(-1, 3)[idx]
+    de = ciede2000(lab_f, blur_f)
+    return float(np.std(de))
 
 
 def self_test_ciede2000(path=None):
