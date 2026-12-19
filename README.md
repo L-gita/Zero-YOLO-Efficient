@@ -919,3 +919,12 @@ python enhance.py 你的图.png --preprocess auto -c -o 增强结果
 - 训练权重 1/10/5/200 vs 论文 1/1/0.5/20（整体 ×10，L_spa 除外）。
 代码为官方仓库原样实现，未改动。
 
+### 8.44 路线 A：文献值对比（2026-12-19）
+
+- 目的：把最终版 fuse2_50 与公开文献方法放在同一张表里定位，并用同一套代码复算我们 5 个变体（input / official / sice / edge / final）。
+- 脚本：`scripts\bench_lit_run.py`（`--only eval15|lime|dicm|all`，只调 `enhance.py` 子进程 + pyiqa）、`scripts\build_lit_compare.py`（文献表 + 图）、`scripts\build_lit_doc.py`（生成文档）。
+- 结果（LOL eval15，15 对，Y 口径）：final **16.58 dB / 0.6866**；RGB 口径 15.98 / 0.6162。复算官方权重 RGB = 14.861 / 0.557，与论文自报 14.86 / 0.558 吻合（链路自检通过）。
+- 文献（Y 口径）位置：PSNR 16.58 在 IPT 16.27 与 RetinexNet 16.77 之间；SSIM 0.6866 在 EnlightenGAN 0.650 与 UFORMER 0.771 之间；与 Retinexformer 25.16/0.845 差 ~8.6 dB（我们是训练-free 稳定化管线，不是 SOTA）。
+- 新增两项文献：SCI 14.78/0.525（P-PatchDiff Table 2）、Zero-DCE++ 15.34/0.573（IET ipr2.70059）。
+- 附加指标（我们 5 变体，eval15）：final LPIPS 0.348 / GMSD 0.092 / VIF 0.474 / NIQE 7.67 / BRISQUE 23.9 / PI 4.35；LIME（10 张）final NIQE 3.845 / BRISQUE 17.68 / PI 2.830；DICM（64 张）final NIQE 3.671 / BRISQUE 18.14 / PI 3.066。
+- 文档：`docs\对比实验A_文献值对比_20261219.md`；图：`docs\fig_lit_compare_LOL.png`；原始数据 `demo_metrics\_bench_lit\`（不入 git）。
