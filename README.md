@@ -908,3 +908,14 @@ python enhance.py 你的图.png --preprocess auto -c -o 增强结果
 - 旧实验脚本（`e10_try.py`、`v4_*.py`、`mosaic_ablation.py`、`grain_default_test.py` 等）依赖已删函数，**不再保证可跑**（属历史实验，原代码在 git 历史里）。
 
 > **2026-12-19：不叠加边缘损失。** 实测 `-m edge --preprocess auto`（通道2+通道3叠加）虽 PSNR 略高，但分割 mAP 无提升、亮度偏高/饱和下降，决定默认保持 `-m sice --preprocess auto`（fuse2_50）；详见 `docs\边缘损失×fuse2_50_叠加实验_20261219.md`。
+
+### 8.43 复现损失函数 vs 论文公式（2026-12-19）
+
+`docs/复现损失函数与论文公式对比_20261219.md`：四个 Zero-DCE 训练损失逐式与论文 (CVPR 2020, arXiv:2001.06826 式 4~8) 对照，附 `scripts/verify_losses_vs_paper.py` 数值核对：
+- `L_spa` 无绝对值 `(ΔY−ΔI)²` + 边界零填充（论文 `(|ΔY|−|ΔI|)²` 只算存在的邻居）；
+- `L_exp` 平方 L2（论文 L1）；
+- `L_col` `sqrt(ΣΔ⁴)`（论文 `ΣΔ²`）；
+- `L_tvA` 对 24 通道求和 `2(Δx²+Δy²)`（论文 `1/N Σ_n Σ_c (|∇x|+|∇y|)²`）；
+- 训练权重 1/10/5/200 vs 论文 1/1/0.5/20（整体 ×10，L_spa 除外）。
+代码为官方仓库原样实现，未改动。
+
