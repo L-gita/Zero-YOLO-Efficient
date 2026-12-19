@@ -907,3 +907,4 @@ python enhance.py 你的图.png --preprocess auto -c -o 增强结果
 - **验证（全部真实运行）**：清理前 9 图 × 10 路径 = 90 个输出存 sha256，重写后 **90/90 完全一致**；`scripts\audit_pipeline.py` 全 PASS；`scripts\verify_install.py` 通过；三个 bat 各 5/5 成功；修了"文件夹重复运行时把上次输出再增强一遍"的 bug（`enhance.py` 与 `scripts\entry.ps1` 跳过 `*_enhanced/*_compare/*结果\`）。演示图 `docs\fig_cleanup_check_20261219.png`。
 - 旧实验脚本（`e10_try.py`、`v4_*.py`、`mosaic_ablation.py`、`grain_default_test.py` 等）依赖已删函数，**不再保证可跑**（属历史实验，原代码在 git 历史里）。
 
+> **2026-12-19：不叠加边缘损失。** 实测 `-m edge --preprocess auto`（通道2+通道3叠加）虽 PSNR 略高，但分割 mAP 无提升、亮度偏高/饱和下降，决定默认保持 `-m sice --preprocess auto`（fuse2_50）；详见 `docs\边缘损失×fuse2_50_叠加实验_20261219.md`。
