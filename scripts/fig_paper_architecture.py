@@ -26,6 +26,7 @@ FP = fm.FontProperties(fname=r"C:\Windows\Fonts\msyh.ttc")
 BLUE = ("#6E95D0", "#3F6098", "#FFFFFF")
 GREEN = ("#CBE7CB", "#5C9A5C", "#1E4A1E")
 ORANGE = ("#F6D9B3", "#C4863B", "#5A3A10")
+TEAL = ("#BFE3E0", "#3E8F8A", "#1D4A47")
 ARROW = "#2B2B2B"
 
 
@@ -72,13 +73,14 @@ def main():
 
     items = [
         ("photo", "输入低照图像", 10.5),
+        ("box", "多帧融合", 11.6, TEAL),
         ("box", "Zero-DCE\n增强", 13.0, BLUE),
         ("box", "色度去噪", 12.0, BLUE),
         ("box", "统一近黑门控", 13.8, GREEN),
         ("box", "近黑限增益\n+ 色度融合", 13.2, ORANGE),
         ("photo", "输出增强图像", 10.5),
     ]
-    gaps = [2.6, 2.8, 2.8, 2.8, 2.6]  # 相邻元素间（5 个间隔）
+    gaps = [2.4, 2.4, 2.4, 2.4, 2.4, 2.6]  # 相邻元素间（6 个间隔）
     H_BOX = 10.6
     H_SLAB = 11.6
     YC = 15.0           # 元素中心线
@@ -126,10 +128,13 @@ def main():
 
     _no_note = os.environ.get("PAPER_ARCH_NONOTE", "") not in ("", "0")
     if not _no_note:
-        ax.text(1.0, 4.9,
-                "注：色度去噪仅平滑色度、不改变亮度；统一近黑门控按 8×8 块判定，块内 Y<8 像素占 ≥80% 且暗区平均增益 >8× 时选中该块，",
+        ax.text(1.0, 6.5,
+                "注：多帧融合对同一场景连拍的多帧先做对齐，再在亮度线性域平均，单帧输入时跳过；",
                 ha="left", va="center", fontsize=5.6, color="#333", fontproperties=FP)
-        ax.text(1.0, 3.5,
+        ax.text(1.0, 5.1,
+                "色度去噪仅平滑色度、不改变亮度；统一近黑门控按 8×8 块判定，块内 Y<8 像素占 ≥80% 且暗区平均增益 >8× 时选中该块，",
+                ha="left", va="center", fontsize=5.6, color="#333", fontproperties=FP)
+        ax.text(1.0, 3.7,
                 "对选中块做近黑限增益与色度融合，γ=0.45、上限 8×，常规结果与近黑结果按羽化块权重 w 混合。",
                 ha="left", va="center", fontsize=5.6, color="#333", fontproperties=FP)
 
