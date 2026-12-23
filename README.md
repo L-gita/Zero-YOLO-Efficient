@@ -945,3 +945,15 @@ python enhance.py 你的图.png --preprocess auto -c -o 增强结果
 - `chroma_light_strength` 改为等差：`ΔE00<0.3→0`；`0.3~0.5→0.2`；`0.5~0.7→0.4`；`≥0.7→0.6`（阈值 0.3/0.5/0.7、强度 0.2/0.4/0.6，步长均 0.2）。
 - 实测（`demo_metrics\_tier_ab\tier_ab.csv`，旧=`_deltae_switch` 输出、新=`_tier_ab` 输出，89 张）：eval15 ΔE00 1.372→1.592、SSIM(RGB) 0.6259→0.6175、PSNR(Y) 15.980→15.973；LIME ΔE00 0.932→0.964；DICM 0.617→0.624。强噪声档强度 0.70→0.60 是主因；四档 0.2/0.4/0.6/0.8 实测 eval15 ΔE00 1.578、SSIM 0.6179（差别很小），当前取三档等差。
 - 验证：`py_compile` 通过；`scripts\audit_pipeline.py` 失败项=无；`image_metrics.py --self-test` 全 PASS。文档同步：`docs\当前流程_20261219.md`、`docs\fuse2_50使用方法与系统结构.md`、`docs\色度噪声_CIEDE2000口径与色度平滑说明.md` §6、`docs\指标定义与算法.md`、`docs\零-DCE_使用指南.md` §18、`docs\fig_system_overview_fuse2_50.png`。
+
+## 8.46 2026-12-24 新增入口：多帧融合（MFNR）→ 去马赛克最终版
+
+- 双击 **`4_多帧融合.bat`** → 选**同一场景的 8~16 帧连拍**（jpg/png/bmp/tif/dng；DNG 需 `rawpy`）→ 输出 `多帧融合结果\`：
+  `mfN_16bit.png`（16-bit 融合图）、`mfN_8bit.png`、`single_8bit.png`、`single_8bit_enhanced.png`、`mfN_8bit_enhanced.png`、`compare.png`（四联）、`stats.json`。
+- 命令：`python scripts\mfnr_enhance.py 帧目录 -o 输出目录 [--align] [--median] [--no-enhance] [--preprocess auto]`
+  （脚本：`scripts\mfnr_enhance.py`；`entry.ps1` 增加 `mfnr` 分支；`enhance.py` 新增 `_load_rgb()` 支持 16-bit PNG/TIFF 输入）。
+- 流程：相位相关对齐（`cv2.phaseCorrelate`，逐帧平移到参考帧）→ 亮度线性域平均（或中值）→ 融合图→ 调 `enhance.py --preprocess auto` 分别增强单帧与融合图 → 统计噪声/色噪并出对比图。
+- 实测（手机 5 帧 4096×3072，对齐最大位移 0.02px）：噪声 σ 单帧 2.93 → 融合 1.25（×0.43；√5 理论 0.45）；
+  ΔE00 色噪 单帧 1.541 → 融合 0.678；增强后 单帧 3.709 → 融合 2.386。合成 8 帧 640×480：σ 3.89 → 1.39（×0.36），ΔE00 色噪 1.712 → 0.813。
+- 注意：`enhance.py` 会把目录名以"结果"结尾里的图当"上次输出"跳过；`mfnr_enhance.py` 内部已把待增强图拷到临时目录再送增强，输出仍写到 `多帧融合结果\`。
+

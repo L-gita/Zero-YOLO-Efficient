@@ -229,6 +229,28 @@ def _normal_post(u8, im, args, pp, cn_in):
     return u8
 
 
+
+def _load_rgb(f):
+    """读图为 RGB 8-bit（兼容 16-bit PNG/TIFF：按 0~65535 → 0~255 线性缩放，不截断）。"""
+    im0 = ImageOps.exif_transpose(Image.open(f))
+    if im0.mode in ("I;16", "I;16B", "I;16L", "I", "F"):
+        arr = np.asarray(im0)
+        if arr.dtype.kind == "f":
+            a = arr.astype(np.float32)
+            if float(a.max()) <= 1.0:
+                a = a * 255.0
+            arr = np.clip(a, 0, 255).astype(np.uint8)
+        else:
+            a = arr.astype(np.float32)
+            if float(a.max()) > 255.0:
+                a = a / 257.0
+            arr = np.clip(a, 0, 255).astype(np.uint8)
+        if arr.ndim == 2:
+            arr = np.stack([arr] * 3, -1)
+        return Image.fromarray(arr).convert("RGB")
+    return im0.convert("RGB")
+
+
 def main():
     ap = argparse.ArgumentParser(description="用 Zero-DCE 增强自己的照片（--preprocess auto = 最终版）")
     ap.add_argument("inputs", nargs="+", help="照片文件或文件夹（可多个）")
@@ -293,8 +315,7 @@ def main():
     t_all = time.time()
     for i, f in enumerate(files, 1):
         try:
-            im = ImageOps.exif_transpose(Image.open(f))
-            im = im.convert("RGB")
+            im = _load_rgb(f)
         except Exception as e:  # noqa: BLE001
             print(f"[{i}/{len(files)}] 读取失败 {os.path.basename(f)}: {e}")
             continue
