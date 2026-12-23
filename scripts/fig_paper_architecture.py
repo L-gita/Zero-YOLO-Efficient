@@ -2,7 +2,7 @@
 """论文用总结构图（单链、横平竖直箭头版）：Zero-DCE + 自适应后处理。
 
 流程（自左向右单线、无分支）：
-输入低照图像 I → Zero-DCE 增强 → 增强图 I_DCE → 色度去噪 → 常规输出 I_reg
+输入低照图像 → Zero-DCE 增强 → 增强图 I_DCE → 色度去噪 → 常规输出 I_reg
 → 统一近黑门控 → 近黑限增益+色度融合 → 块级羽化混合 → 输出增强图像
 
 输出：docs/fig_paper_architecture.png / .pdf（带底部注释），
@@ -71,7 +71,7 @@ def main():
     img_out = os.path.join(ROOT, "demo_metrics", "_bench_lit", "ev15", "final", "748_enhanced.png")
 
     items = [
-        ("photo", "输入低照图像 I", 10.5),
+        ("photo", "输入低照图像", 10.5),
         ("box", "Zero-DCE\n增强", 13.0, BLUE),
         ("box", "色度去噪", 12.0, BLUE),
         ("box", "统一近黑门控", 13.8, GREEN),
