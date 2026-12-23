@@ -73,15 +73,12 @@ def main():
     items = [
         ("photo", "输入低照图像 I", 10.5),
         ("box", "Zero-DCE\n增强", 13.0, BLUE),
-        ("slab", "增强图\nI_DCE", 8.0, GREEN),
-        ("box", "色度去噪\n(ΔE00 分档)", 12.8, BLUE),
-        ("slab", "常规输出\nI_reg", 8.0, GREEN),
-        ("box", "统一近黑门控\n(Y<8, 增益>8×)", 13.8, GREEN),
+        ("box", "色度去噪", 12.0, BLUE),
+        ("box", "统一近黑门控", 13.8, GREEN),
         ("box", "近黑限增益\n+ 色度融合", 13.2, ORANGE),
-        ("box", "块级羽化混合", 11.4, BLUE),
         ("photo", "输出增强图像", 10.5),
     ]
-    gaps = [2.4, 2.2, 1.8, 2.2, 1.8, 2.2, 2.2, 2.4]  # 相邻元素间（8 个间隔）
+    gaps = [2.6, 2.8, 2.8, 2.8, 2.6]  # 相邻元素间（5 个间隔）
     H_BOX = 10.6
     H_SLAB = 11.6
     YC = 15.0           # 元素中心线
@@ -130,10 +127,10 @@ def main():
     _no_note = os.environ.get("PAPER_ARCH_NONOTE", "") not in ("", "0")
     if not _no_note:
         ax.text(1.0, 4.9,
-                "注：Zero-DCE 为主干增强模块；色度去噪对 DCE 输出做基于输入 ΔE00 分档的色度双边平滑（只动色度、不改亮度），得到常规输出 I_reg；",
+                "注：色度去噪仅平滑色度、不改变亮度；统一近黑门控按 8×8 块判定，块内 Y<8 像素占 ≥80% 且暗区平均增益 >8× 时选中该块，",
                 ha="left", va="center", fontsize=5.6, color="#333", fontproperties=FP)
         ax.text(1.0, 3.5,
-                "近黑门控按 8×8 块判定（块内 Y<8 像素占 ≥80% 且暗区平均增益 >8×），对选中块做近黑限增益（γ=0.45、上限 8×）与色度融合，最终按羽化块权重 w 与 I_reg 混合。",
+                "对选中块做近黑限增益与色度融合，γ=0.45、上限 8×，常规结果与近黑结果按羽化块权重 w 混合。",
                 ha="left", va="center", fontsize=5.6, color="#333", fontproperties=FP)
 
     _suf = "_nonote" if _no_note else ""
