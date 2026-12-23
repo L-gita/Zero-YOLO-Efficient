@@ -20,7 +20,7 @@ def ok(name, cond, info=""):
     if not cond:
         fails.append(name)
 
-print("=== 1) 常规输出（--gate-mode off）：ΔE00 色噪<0.28 必须逐像素等于 -m sice；≥0.28 必须色噪下降、细节不变 ===")
+print("=== 1) 常规输出（--gate-mode off）：ΔE00 色噪<0.3 必须逐像素等于 -m sice；≥0.28 必须色噪下降、细节不变 ===")
 sys.path.insert(0, os.path.join(ROOT, "scripts"))
 from compare_preprocess import luma_std8
 import metrics_lib as ML
@@ -39,7 +39,7 @@ for n in ["132_2_.png", "512_0_.png", "493.png", "101_0_.png"]:
     s = pp.chroma_light_strength(de)
     if s <= 0:
         same = md5(f1) == md5(f2)
-        ok(f"{n} ΔE00={de:.2f} 纯色度流程 ΔE00<0.28 → 与 -m sice 逐像素一致", same, "md5 不同")
+        ok(f"{n} ΔE00={de:.2f} 纯色度流程 ΔE00<0.3 → 与 -m sice 逐像素一致", same, "md5 不同")
     else:
         a = np.asarray(Image.open(f1).convert("RGB"))
         b = np.asarray(Image.open(f2).convert("RGB"))

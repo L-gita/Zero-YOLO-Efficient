@@ -18,7 +18,6 @@ r"""用 Zero-DCE 增强自己的照片（最终版 = --preprocess auto）。
     --preprocess none     不对结果做任何预处理/后处理（纯 DCE 输出；不写 --preprocess 时的默认行为）
     --gate-mode off       走常规输出，不做统一近黑门控（消融用）
     --chroma-mode light   （默认）常规输出的色度平滑方式：light=按输入色度噪声 ΔE00（CIEDE2000）分档平滑；desat=全局去饱和；none=不碰色度
-    --shadow-lift 0       暗部补偿（0=关，默认；-1=旧自动：仅 --preprocess auto 且输入均值<15 时 Y+4；或直接给级数）
     --y-gain 1.0 / --target-mean 0   输出亮度微调（默认不动；高光不削）
     --nb-gain-cap 8.0     近黑中性抬亮的倍率上限（out/in；0=不限）
     --tile-*              统一门控与近黑限增益的参数（默认值即最终版；消融实验别改）
@@ -26,7 +25,8 @@ r"""用 Zero-DCE 增强自己的照片（最终版 = --preprocess auto）。
 已删除（2026-12-19，见 docs/待清理清单_20261219.md）：
     --dehaze / --dehaze-mode、--auto-strength、--v4-* / --preprocess v4、--preprocess mosaic|light|dark|strong、
     --denoise/--deblock/--prelift/--post/--guided/--limit-dark、--dark-gain-cap、--gate-sc/--gate-flat、
-    --near-black-mean、--near-black-mode、--nb-y-gain、--nb-black-anchor、--nb-strength 及旧 score/mean 分流分支。
+    --near-black-mean、--near-black-mode、--nb-y-gain、--nb-black-anchor、--nb-strength 及旧 score/mean 分流分支；
+    --shadow-lift（阴影补偿，2026-12-22 按用户要求删除，流程不再有阴影补偿这一步）。
 
 例：
     python enhance.py D:\照片\夜景.jpg
@@ -264,8 +264,6 @@ def main():
                     help="近黑区抬亮前对亮度做大模糊的半径（消除 8bit 台阶造成硬灰块）")
     ap.add_argument("--nb-gain-cap", type=float, default=8.0,
                     help="近黑中性抬亮的倍率上限（out/in；0=不限。默认 8，低于模型暗区增益 10~13×）")
-    ap.add_argument("--shadow-lift", type=float, default=0.0,
-                    help="阴影补偿（Y 通道暗部抬几级）；0=关闭（默认）；-1=旧自动（--preprocess auto 且输入均值<15 时抬 4 级）；或直接给级数")
     ap.add_argument("--y-gain", type=float, default=1.0,
                     help="输出亮度增益（Y 通道 gamma 提亮，>1 提亮、高光不削；默认 1.0 不动）")
     ap.add_argument("--target-mean", type=float, default=0.0,
@@ -350,19 +348,6 @@ def main():
             continue
         dt = time.time() - t0
 
-        # 阴影补偿（可选，默认关闭）：旧管线用于抵消"去噪后阴影变暗"约 1~4 级；
-        # 当前默认经 A/B 验证不再需要，默认 0；--shadow-lift -1 可恢复旧自动行为（auto 且输入均值<15 时 Y+4）。
-        _lift = args.shadow_lift
-        if _lift < 0:
-            _m = float(np.mean(np.asarray(im.convert("L"), dtype=np.float32)))
-            _lift = 4.0 if (_m < 15.0 and auto_mode) else 0.0
-        if _lift > 0:
-            if args.bit16:
-                out_f = pp.shadow_lift_float(out_f, lift=_lift)
-                out = out_f
-            else:
-                _u8 = np.asarray(out if isinstance(out, Image.Image) else out, dtype=np.uint8)
-                out = Image.fromarray(pp.shadow_lift(_u8, lift=_lift))
         # 亮度微调（默认关闭）：--target-mean 先拉均值，--y-gain 再乘增益（Y gamma，高光不削）
         if args.target_mean > 0 or abs(args.y_gain - 1.0) > 1e-3:
             if args.bit16:

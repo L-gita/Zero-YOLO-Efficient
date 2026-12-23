@@ -938,3 +938,10 @@ python enhance.py 你的图.png --preprocess auto -c -o 增强结果
 - 切换影响（`scripts\verify_deltae_switch.py` → `demo_metrics\_deltae_switch\switch_metrics.csv`）：eval15 ΔE00 1.595→**1.372**（−14.0%）、SSIM(RGB) 0.6162→**0.6259**、PSNR(Y) 不变 16.580；LIME ΔE00 0.871→0.932（+7.0%）；DICM 0.603→0.617（+2.3%）。原因：ΔE00 是感知尺度、暗部差异更敏感 → 暗图（eval15）多升档（更强平滑），LIME/DICM 多降档（更轻平滑）。
 - ΔE00 复测表（新默认）：eval15 输入 0.792 / 官方 2.476 / 最终 1.372 / GT 1.156；LIME 0.568/1.087/0.932；DICM 0.506/0.673/0.617（`docs\deltae_chroma_noise_20261219.txt`）。
 - 文档：`docs\色度噪声_CIEDE2000口径与色度平滑说明.md` 新增 §5（换算/影响/平坦区/CbCr 公式）；`docs\指标定义与算法.md` §2/§13/§15/§16/§25 同步。`--self-test` 自检与 `audit_pipeline.py` 全部 PASS。
+
+### 8.46 2026-12-22：删除阴影补偿 + 色度强度分档改等差（ΔE00）
+
+- 移除阴影补偿：`enhance.py --shadow-lift`、`preprocess.shadow_lift/shadow_lift_float`、`eval_workload.py` 里的调用、`scripts/exp_shadow_lift.py` 全部删除；`--help` / 流程文档中 7 步 → 6 步。A/B 依据仍见 `docs\阴影补偿A-B_20261218.md`。
+- `chroma_light_strength` 改为等差：`ΔE00<0.3→0`；`0.3~0.5→0.2`；`0.5~0.7→0.4`；`≥0.7→0.6`（阈值 0.3/0.5/0.7、强度 0.2/0.4/0.6，步长均 0.2）。
+- 实测（`demo_metrics\_tier_ab\tier_ab.csv`，旧=`_deltae_switch` 输出、新=`_tier_ab` 输出，89 张）：eval15 ΔE00 1.372→1.592、SSIM(RGB) 0.6259→0.6175、PSNR(Y) 15.980→15.973；LIME ΔE00 0.932→0.964；DICM 0.617→0.624。强噪声档强度 0.70→0.60 是主因；四档 0.2/0.4/0.6/0.8 实测 eval15 ΔE00 1.578、SSIM 0.6179（差别很小），当前取三档等差。
+- 验证：`py_compile` 通过；`scripts\audit_pipeline.py` 失败项=无；`image_metrics.py --self-test` 全 PASS。文档同步：`docs\当前流程_20261219.md`、`docs\fuse2_50使用方法与系统结构.md`、`docs\色度噪声_CIEDE2000口径与色度平滑说明.md` §6、`docs\指标定义与算法.md`、`docs\零-DCE_使用指南.md` §18、`docs\fig_system_overview_fuse2_50.png`。

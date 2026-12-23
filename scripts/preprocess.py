@@ -9,7 +9,6 @@
                  tile_gate_mask（8×8 块级门控：块内 Y<8 占比≥0.80 且 暗区平均增益>8× 才选中）
     量化       : quantize8
     可选开关   : y_gamma_from_gain / y_gamma_to_mean（--y-gain / --target-mean）
-                 shadow_lift / shadow_lift_float（--shadow-lift，默认关）
                  save_16bit（--bit16）
     统计兼容   : auto_decision（只返回 mean / chroma_noise / mode="unified"，供旧对比脚本读取）
 
@@ -199,28 +198,22 @@ def tile_gate_mask(y_in, y_dce, grid=8, dark_thr=8.0, dark_frac=0.80,
 # 常规输出：平坦区色度平滑 + 幅度还原（只动色度，Y 不动）
 # ----------------------------------------------------------------------------
 def chroma_light_strength(chroma_noise):
-    """常规输出的色度轻度平滑强度（按 CIEDE2000 口径的色度噪声 ΔE00 分档；2026-12-19 起）。
+    """常规输出的色度轻度平滑强度（按 CIEDE2000 口径的色度噪声 ΔE00 分档）。
 
-    旧口径（灰阶，Cb/Cr 高频残差 std，0~255）阈值 0.3/0.6/1.0 → 新口径 ΔE00 阈值
-    **0.28 / 0.52 / 0.60**（标定：288 张图 old↔new Pearson r=0.73，拟合 new=0.296·old+0.263；
-    网格搜索三阈值使"旧分档 vs 新分档"逐图一致率最大 = 66.3%，最优阈值 0.280/0.520/0.600；
-    另两组参考：等分位换算 0.306/0.453/0.618（一致率 59.7%）、线性拟合 0.352/0.441/0.559。
-    详见 docs\色度噪声_CIEDE2000口径与色度平滑说明.md §5 与 scripts\calib_chroma_noise_deltae.py）。
-
-    强度形状沿用旧分档（旧：0.15~0.21 / 0.30~0.50 / 0.70），在新阈值处保持同值：
-      ΔE00 < 0.28           → 0（跳过，输出等同原版）
-      0.28 ≤ ΔE00 < 0.52    → 0.15 + 0.25·(ΔE00−0.28)    （0.15 ~ 0.21，对应旧 0.3~0.6）
-      0.52 ≤ ΔE00 < 0.60    → 0.30 + 2.50·(ΔE00−0.52)    （0.30 ~ 0.50，对应旧 0.6~1.0）
-      ΔE00 ≥ 0.60           → 0.70                         （对应旧 ≥1.0）
+    阈值与强度都取等差：阈值 0.3 / 0.5 / 0.7（步长 0.2），强度 0.2 / 0.4 / 0.6（步长 0.2）：
+      ΔE00 < 0.3           → 0（跳过，输出等同原版）
+      0.3 ≤ ΔE00 < 0.5     → 0.2
+      0.5 ≤ ΔE00 < 0.7     → 0.4
+      ΔE00 ≥ 0.7           → 0.6
     """
     de = float(chroma_noise)
-    if de < 0.28:
+    if de < 0.3:
         return 0.0
-    if de < 0.52:
-        return float(0.15 + 0.25 * (de - 0.28))
-    if de < 0.60:
-        return float(0.30 + 2.50 * (de - 0.52))
-    return 0.70
+    if de < 0.5:
+        return 0.2
+    if de < 0.7:
+        return 0.4
+    return 0.6
 
 
 def estimate_noise(rgb):
@@ -287,7 +280,7 @@ def estimate_chroma_noise(img_rgb):
 
 
 # ----------------------------------------------------------------------------
-# 可选开关：亮度微调、阴影补偿、16-bit
+# 可选开关：亮度微调、16-bit
 # ----------------------------------------------------------------------------
 def y_gamma_u8(img_u8, gamma):
     """只对 Y 通道做 gamma（gamma<1 变亮、>1 变暗），色度不动。
@@ -331,27 +324,6 @@ def y_gamma_to_mean(img_u8, target):
             lo = mid
     g = 0.5 * (lo + hi)
     return y_gamma_u8(arr, g)
-
-
-def shadow_lift(img_rgb, lift=2.0, lref=60.0):
-    """在亮度通道对暗部抬 lift 个灰度级（越暗抬得越多，lref 以上不抬）。"""
-    if lift <= 0:
-        return img_rgb
-    ycc = cv2.cvtColor(img_rgb, cv2.COLOR_RGB2YCrCb).astype(np.float32)
-    y = ycc[..., 0]
-    y = y + float(lift) * np.clip(1.0 - y / float(lref), 0.0, 1.0)
-    ycc[..., 0] = np.clip(y, 0.0, 255.0)
-    return cv2.cvtColor(ycc.astype(np.uint8), cv2.COLOR_YCrCb2RGB)
-
-
-def shadow_lift_float(img01, lift=4.0, lref=60.0):
-    """暗部抬亮（浮点版，0~1 输入），给 --bit16 用，避免先压回 8bit 丢精度。"""
-    x = np.asarray(img01, dtype=np.float32)
-    ycc = cv2.cvtColor(x, cv2.COLOR_RGB2YCrCb)
-    Y = ycc[..., 0] * 255.0
-    w = np.clip((lref - Y) / max(lref, 1e-6), 0.0, 1.0)
-    ycc[..., 0] = np.clip(Y + float(lift) * w, 0.0, 255.0) / 255.0
-    return np.clip(cv2.cvtColor(ycc, cv2.COLOR_YCrCb2RGB), 0.0, 1.0)
 
 
 def quantize8(img_float, dither=0.0, seed=0):

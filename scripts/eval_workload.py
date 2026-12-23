@@ -110,9 +110,6 @@ def run_mode(net, low, mode):
                 target_amp=None), dtype=np.float32), dither=0.4)
         else:
             u8 = pp.quantize8(u8.astype(np.float32), dither=0.4)
-        # 阴影补偿（与 enhance.py 默认一致）
-        if info["mean"] < 15.0:
-            u8 = pp.shadow_lift(u8, lift=4.0)
     else:
         raise SystemExit(mode)
     return u8, time.time() - t0
@@ -190,8 +187,8 @@ def main():
     # 汇总
     lines = ["# 原版基线 vs 去马赛克最终版（两种工作点）", "",
              "- **base**：原版 Zero-DCE（无任何预处理）",
-             "- **default**：去马赛克最终版默认（s=0.20 + 不碰色度 + 阴影补偿）",
-             "- **clean**：干净档（s=0.45 + 局部色度平滑 + 阴影补偿）", "",
+             "- **default**：去马赛克最终版默认（s=0.20 + 不碰色度）",
+             "- **clean**：干净档（s=0.45 + 局部色度平滑）", "",
              "指标：亮度(0-255)、色噪(色度高频残差)、细节(3×3 局部 std8)、人造边界(每千像素)、"
              "梯度方向 cos、PSNR/SSIM（仅 eval15 有 GT）", ""]
     sets = sorted({r["set"] for r in rows})

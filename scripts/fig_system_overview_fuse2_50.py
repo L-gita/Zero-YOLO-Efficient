@@ -51,7 +51,7 @@ def main():
         "② Zero-DCE（DCE-Net）\n\n79,416 参数 · 8 次迭代\n权重 sice Epoch50\n（可选 official / edge）\n大图自动分块", fs=11.5, bold=True)
     # 3 常规输出侧
     box(ax, 33.5, 44.0, 15.5, 13.0, C_GREEN, EDGE_G,
-        "③ 常规输出侧（只动色度）\n\n平坦区色度双边去噪\n（只动 Cb/Cr，无幅度还原）\nσc 四档：<0.3 跳过\n0.3~0.6 / 0.6~1.0 / ≥1.0\n→ 0.35σc / 0.5σc / 0.7σc\nY 通道完全不动", fs=10.5, bold=True)
+        "③ 常规输出侧（只动色度）\n\n平坦区色度双边去噪\n（只动 Cb/Cr，无幅度还原）\nΔE00 四档：<0.3 跳过\n0.3~0.5 / 0.5~0.7 / ≥0.7\n→ 0.2 / 0.4 / 0.6（等差）\nY 通道完全不动", fs=10.5, bold=True)
     # 4 门控
     box(ax, 33.5, 27.0, 15.5, 11.5, C_YELLOW, EDGE_O,
         "④ 统一近黑门控（8×8 块）\n\n块内 Y<8 且 暗区平均增益>8×\n→ 选中该块（块掩码高斯羽化）\n不满足 → 保持 ③ 常规输出", fs=10.5, bold=True)
@@ -60,7 +60,7 @@ def main():
         "⑤ 近黑限增益 ldg（仅选中块）\n\n· 中性抬亮：γ=0.45（Y<2 全替换，2~8 线性羽化，>8 不动）\n· 增益上限 8×（BT.601 Y′，防噪声放大）\n· 近黑区色度 fuse2_50（默认）：\n    g = min(clip(lifted/(x·255), 0, 12), 2.0)\n    C_out = 128 + 0.5·g·(C_in输入−128)\n              + 0.25·(C_reg−128)\n· strength 0.80 · smooth_radius 8", fs=9.8, bold=False)
     # 6 收尾
     box(ax, 55.5, 45.0, 22.0, 12.0, C_GRAY, "#777",
-        "⑥ 收尾（全图）\n\n· 阴影补偿：已移除（--shadow-lift 默认 0，关闭）\n· 可选开关（默认关）：--y-gain / --target-mean / --shadow-lift\n· 输出 8-bit（或 --bit16）", fs=10.0)
+        "⑥ 收尾（全图）\n\n· 可选开关（默认关）：--y-gain / --target-mean\n· 输出 8-bit（或 --bit16）", fs=10.0)
     # 7 输出/下游
     box(ax, 82.0, 44.0, 15.0, 13.0, C_BLUE, EDGE_B,
         "⑦ 输出\n\nxxx_enhanced.png\n+ xxx_compare.png\n\n→ 指标计算器\n→ 识别 / 分割 / 抓取", fs=10.8, bold=True)
@@ -93,7 +93,7 @@ def main():
         "  · 3_去马赛克最终版.bat → --preprocess auto：③+④+⑤+⑥ 全流程（当前默认；fuse2_50 已固化在其中）\n"
         "关键默认参数（enhance.py）：--gate-mode unified（默认）  --tile-chroma-mode fuse  --tile-chroma-cap 2.0  --tile-chroma-k 0.50  --tile-chroma-w 0.5\n"
         "  --tile-gate-grid 8  --tile-dark-thr 8.0  --tile-dark-frac 0.80  --tile-gain-thr 8.0  --tile-l0 2.0  --tile-l1 8.0  --tile-strength 0.80\n"
-        "消融开关：--tile-chroma-mode neutral（旧灰默认）/ keep / blend / fuse；--gate-mode off（只做③）；--preprocess none（原版）；--shadow-lift -1（旧自动，均值<15 时 Y+4）"
+        "消融开关：--tile-chroma-mode neutral（旧灰默认）/ keep / blend / fuse；--gate-mode off（只做③）；--preprocess none（原版）；阴影补偿已删除（2026-12-22）"
     )
     ax.text(4.0, 8.4, txt, ha="left", va="center", fontsize=9.4, color="#222", linespacing=1.7)
 
