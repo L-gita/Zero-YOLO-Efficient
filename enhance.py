@@ -212,13 +212,13 @@ def _to_u8(raw):
 
 
 def _normal_post(u8, im, args, pp, cn_in):
-    """常规流程的输出侧：只对色度做轻度平滑（不动亮度/纹理）。
+    """常规流程的输出侧：只在平坦区对色度做轻度平滑（不动亮度；纹理/边缘/色度跳变区不动）。
     light=按输入色度噪声 ΔE00（CIEDE2000）分档平滑（最终版默认）；desat=全局去饱和（消融）；none=不碰色度（消融）。"""
     if args.chroma_mode == "light":
         _s = float(pp.chroma_light_strength(cn_in))
         if _s > 0:
-            _noise = float(pp.estimate_noise(u8))
-            u8 = pp.chroma_denoise_flat(u8, np.asarray(im), _noise, strength=_s, target_amp=None)
+            # 平坦区才平滑：判据在输入图 im 上算（见 preprocess.flat_signal_mask）
+            u8 = pp.chroma_denoise_flat(u8, np.asarray(im), None, strength=_s, target_amp=None)
             u8 = pp.quantize8(np.asarray(u8, dtype=np.float32))
     elif args.chroma_mode == "desat":
         _ycc = cv2.cvtColor(u8.astype(np.float32), cv2.COLOR_RGB2YCrCb)

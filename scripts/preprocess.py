@@ -227,17 +227,35 @@ def estimate_noise(rgb):
     return float(np.median(np.abs(v)) / 0.6745)
 
 
-def flat_signal_mask(low, sigma, k_mean=2.0, k_std=0.7, feather=2.0):
-    """低信号平坦区掩码：局部均值低于 k_mean*sigma 且局部标准差低于 k_std*sigma。
+def flat_signal_mask(low, sigma=None, g_thr=20.0, s_thr=8.0, c_thr=12.0,
+                     feather=2.0, erode=3):
+    """平坦区域掩码（0~1，含羽化）：只保留"亮度平坦、结构平缓、色度无跳变"的区域。
 
-    这样"暗但有纹理"的区域（例如深色花纹布料）不会被误判成无信号区。
+    判据（全部在输入图 low 上算，u8 RGB，8-bit 灰阶单位）：
+      · 亮度梯度小：Sobel |gx|+|gy| < g_thr（默认 20）
+      · 局部起伏小：8×8 窗口内亮度标准差 < s_thr（默认 8）
+      · 色度无跳变：5×5 窗口内 Cb/Cr 极差 < c_thr（默认 12）
+      三个条件同时成立才算平坦；先 3×3 腐蚀去掉边缘残留，再用 Gaussian(σ=feather) 羽化。
+    这样亮/暗纹理、边缘、彩色边界都会被排除，只有真正平坦的像素才会被色度平滑。
+    sigma 参数仅为兼容旧调用保留，不再参与判定（旧版按噪声 σ 定阈值，σ 被噪声估计抬高后会饱和成全图）。
     """
-    g = cv2.cvtColor(low, cv2.COLOR_RGB2GRAY).astype(np.float32)
-    m = cv2.blur(g, (8, 8))
-    m2 = cv2.blur(g * g, (8, 8))
+    a = np.asarray(low, dtype=np.uint8)
+    y = cv2.cvtColor(a, cv2.COLOR_RGB2GRAY).astype(np.float32)
+    gx = cv2.Sobel(y, cv2.CV_32F, 1, 0, ksize=3)
+    gy = cv2.Sobel(y, cv2.CV_32F, 0, 1, ksize=3)
+    grad = np.abs(gx) + np.abs(gy)
+    m = cv2.blur(y, (8, 8))
+    m2 = cv2.blur(y * y, (8, 8))
     s = np.sqrt(np.maximum(m2 - m * m, 0.0))
-    mask = ((m < k_mean * max(sigma, 1e-3)) & (s < k_std * max(sigma, 1e-3))).astype(np.float32)
-    return cv2.GaussianBlur(mask, (0, 0), feather)
+    ycc = cv2.cvtColor(a, cv2.COLOR_RGB2YCrCb).astype(np.float32)
+    cb, cr = ycc[..., 1], ycc[..., 2]
+    k = np.ones((5, 5), np.uint8)
+    crange = np.maximum(cv2.dilate(cb, k) - cv2.erode(cb, k),
+                        cv2.dilate(cr, k) - cv2.erode(cr, k))
+    flat = ((grad < g_thr) & (s < s_thr) & (crange < c_thr)).astype(np.uint8)
+    if erode and erode > 1:
+        flat = cv2.erode(flat, np.ones((erode, erode), np.uint8))
+    return cv2.GaussianBlur(flat.astype(np.float32), (0, 0), float(feather))
 
 
 def chroma_denoise_flat(img_rgb, low, sigma, strength=1.0, target_amp=None,
@@ -245,7 +263,7 @@ def chroma_denoise_flat(img_rgb, low, sigma, strength=1.0, target_amp=None,
     """只在"低信号平坦区"平滑色度（bilateral），并把整体色度幅度补回 target_amp。
 
     - 不动亮度 Y：避免"深色区变黑/变灰、细节被淹"
-    - 平坦区才平滑：暗但有纹理的地方（布料花纹等）保持原样
+    - 平坦区才平滑：只对平坦区域（梯度/局部起伏/色度跳变都小）做双边；纹理、边缘、彩色边界保持原样
     - target_amp：一般传"增强后未处理图"的色度幅度，防止颜色被洗淡
     """
     if strength <= 0 and desat <= 0:
@@ -271,7 +289,7 @@ def estimate_chroma_noise(img_rgb):
     定义：sRGB→CIELAB（D65）；每个像素算它与 GaussianBlur(σ=1.5) 的感知色差 ΔE00；
     在亮度平坦区（5×5 内 Y 极差 ≤20）上取标准差。ΔE00≈1 为刚可察觉差（JND）。
     实现/校验见 metrics_lib.chroma_noise_deltaE / self_test_ciede2000；
-    用于 chroma_light_strength 的强度分档（阈值 0.28 / 0.53 / 0.70）。
+    用于 chroma_light_strength 的强度分档（阈值 0.3 / 0.5 / 0.7，强度 0.2 / 0.4 / 0.6）。
     （旧灰阶口径 = Cb/Cr 高频残差 std，0~255；仅保留在 metrics_lib.chroma_noise_global
      供历史报告对照，不再参与判定。）
     """
