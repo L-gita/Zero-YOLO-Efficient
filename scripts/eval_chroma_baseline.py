@@ -38,18 +38,18 @@ def main():
                          deltae=float(ML.chroma_noise_deltaE(img)),
                          old=float(ML.chroma_noise_global(img))))
 
-    for ds, img_dir, exts in [
-        ("eval15", os.path.join(ROOT, "lol_test", "eval15", "low"), (".png",)),
-        ("lime", os.path.join(ROOT, "Zero-DCE", "Zero-DCE_code", "data", "test_data", "LIME"), (".bmp", ".png", ".jpg")),
-        ("dicm", os.path.join(ROOT, "Zero-DCE", "Zero-DCE_code", "data", "test_data", "DICM"), (".jpg", ".png", ".jpeg", ".bmp")),
+    for ds, ddir, img_dir, exts in [
+        ("eval15", "ev15", os.path.join(ROOT, "lol_test", "eval15", "low"), (".png",)),
+        ("lime", "lime", os.path.join(ROOT, "Zero-DCE", "Zero-DCE_code", "data", "test_data", "LIME"), (".bmp", ".png", ".jpg")),
+        ("dicm", "dicm", os.path.join(ROOT, "Zero-DCE", "Zero-DCE_code", "data", "test_data", "DICM"), (".jpg", ".png", ".jpeg", ".bmp")),
     ]:
         for f in sorted(os.listdir(img_dir)):
             if not f.lower().endswith(exts):
                 continue
             s = os.path.splitext(f)[0]
             add(ds, "input", s, os.path.join(img_dir, f))
-            add(ds, "sice", s, find_enh(os.path.join(bl, ds, "sice"), s))
-            add(ds, "official", s, find_enh(os.path.join(bl, ds, "official"), s))
+            add(ds, "sice", s, find_enh(os.path.join(bl, ddir, "sice"), s))
+            add(ds, "official", s, find_enh(os.path.join(bl, ddir, "official"), s))
 
     out = os.path.join(ROOT, "demo_metrics", "_chroma_baseline")
     os.makedirs(out, exist_ok=True)
